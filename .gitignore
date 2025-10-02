@@ -297,6 +297,10 @@ FakesAssemblies/
 .ntvs_analysis.dat
 node_modules/
 
+# Elm
+elm-stuff
+elm.js
+
 # Visual Studio 6 build log
 *.plg
 
