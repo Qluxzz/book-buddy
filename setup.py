@@ -56,7 +56,7 @@ def main():
 
     con = sqlite3.connect("goodreads-test.db")
     con.execute(
-        "CREATE INDEX idx_gi_book_read_user ON goodreads_interactions(book_id, is_read, user_id);"
+        "CREATE INDEX idx_gi_book_read_user ON goodreads_interactions(book_id, rating > 3, user_id);"
     )
     con.execute(
         "CREATE INDEX idx_gi_user_rating ON goodreads_interactions(user_id, rating DESC);"
