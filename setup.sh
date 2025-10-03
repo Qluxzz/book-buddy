@@ -1,12 +1,16 @@
 #!/bin/bash
 
-
-
-
-DB_FILE="goodreads-test.db"
+DB_FILE="goodreads.db"
 GOODREADS_INTERACTIONS_FILE="goodreads_interactions.csv"
 GOODREADS_BOOK_ID_MAP_FILE="book_id_map.csv"
 GOODREADS_BOOK_INFO_FILE="book_info.csv"
+GOODREADS_AUTHOR_FILE="authors.csv"
+
+if [ -f "$DB_FILE" ]; then
+    echo "Database file already exists!"
+    echo "If you want to setup it again, remove the file and rerun this script"
+    exit
+fi
 
 if [ ! -f "$GOODREADS_INTERACTIONS_FILE" ]; then
     echo "Goodreads interactions file not found, downloading!"

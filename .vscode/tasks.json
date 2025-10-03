@@ -4,7 +4,7 @@
         {
             "label": "watch elm client",
             "type": "shell",
-            "command": "cd frontend && npx elm-live src/Main.elm -- --output=elm.js --debug",
+            "command": "cd frontend && npx elm-live src/Main.elm --proxy-prefix=/api --proxy-host=http://localhost:5215/api -- --output=elm.js --debug",
             "problemMatcher": [],
             "runOptions": {
                 "runOn": "folderOpen"

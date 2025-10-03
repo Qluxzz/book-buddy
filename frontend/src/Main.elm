@@ -1,24 +1,33 @@
 module Main exposing (init, main, update, view)
 
 import Browser
-import Html exposing (..)
+import Dict
+import Html
+import Html.Attributes
+import Html.Events
+import Http
+import Json.Decode
+import Json.Encode
+import Process
+import Task
+import Url.Builder
 
 
 type alias Flags =
     ()
 
 
-init : Flags -> ( Model, Effect )
+init : Flags -> ( Model, Cmd Msg )
 init _ =
-    ( Model 0 "modelInitialValue", None )
+    ( Model "" [] [] Nothing, Cmd.none )
 
 
 main : Program Flags Model Msg
 main =
     Browser.document
-        { init = init >> Tuple.mapSecond perform
+        { init = init
         , view = view
-        , update = \msg model -> update msg model |> Tuple.mapSecond perform
+        , update = update
         , subscriptions = subscriptions
         }
 
@@ -29,35 +38,106 @@ subscriptions _ =
 
 
 type alias Model =
-    { property : Int
-    , property2 : String
+    { search : String
+    , searchResults : List Book
+    , selectedTitles : List Book
+    , result : Maybe R
     }
 
 
+type alias R =
+    { userBooks : Dict.Dict String (List Book)
+    , mostCommonBooks : List Book
+    }
+
+
+rDecoder : Json.Decode.Decoder R
+rDecoder =
+    Json.Decode.map2 R
+        (Json.Decode.field "userBooks" (Json.Decode.dict (Json.Decode.list bookDecoder)))
+        (Json.Decode.field "mostCommonBooks" (Json.Decode.list bookDecoder))
+
+
+type alias Book =
+    { id : Int, title : String }
+
+
+searchResultsDecoder : Json.Decode.Decoder (List Book)
+searchResultsDecoder =
+    Json.Decode.list bookDecoder
+
+
+bookDecoder : Json.Decode.Decoder Book
+bookDecoder =
+    Json.Decode.map2 Book
+        (Json.Decode.field "id" Json.Decode.int)
+        (Json.Decode.field "title" Json.Decode.string)
+
+
 type Msg
-    = Msg1
-    | Msg2
+    = NoOp
+    | Search String
+    | DoSearch String
+    | SearchResults (Result Http.Error (List Book))
+    | Toggle Book Bool
+    | FetchResults
+    | Results (Result Http.Error R)
 
 
-type Effect
-    = None
-
-
-perform : Effect -> Cmd Msg
-perform effect =
-    case effect of
-        None ->
-            Cmd.none
-
-
-update : Msg -> Model -> ( Model, Effect )
+update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        Msg1 ->
-            ( model, None )
+        Search query ->
+            ( { model | search = query }, Process.sleep 500 |> Task.perform (\_ -> DoSearch query) )
 
-        Msg2 ->
-            ( model, None )
+        NoOp ->
+            Debug.todo "branch 'NoOp' not implemented"
+
+        DoSearch query ->
+            if model.search /= query then
+                ( model, Cmd.none )
+
+            else
+                ( model
+                , Http.get
+                    { url = Url.Builder.relative [ "api", "search" ] [ Url.Builder.string "query" query ]
+                    , expect = Http.expectJson SearchResults searchResultsDecoder
+                    }
+                )
+
+        SearchResults result ->
+            case result of
+                Ok r ->
+                    ( { model | searchResults = r }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Toggle value checked ->
+            if checked then
+                ( { model | selectedTitles = value :: model.selectedTitles }, Cmd.none )
+
+            else
+                ( { model | selectedTitles = List.filter ((/=) value) model.selectedTitles }, Cmd.none )
+
+        FetchResults ->
+            ( model
+            , Http.post
+                { url = Url.Builder.relative [ "api", "results" ] []
+                , body =
+                    Http.jsonBody <|
+                        Json.Encode.list Json.Encode.int (List.map .id model.selectedTitles)
+                , expect = Http.expectJson Results rDecoder
+                }
+            )
+
+        Results v ->
+            case v of
+                Ok v2 ->
+                    ( { model | result = Just v2 }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
 
 
 
@@ -65,10 +145,93 @@ update msg model =
 
 
 view : Model -> Browser.Document Msg
-view _ =
+view model =
     { title = "Goodreads Buddy"
     , body =
-        [ div []
-            [ text "New Document" ]
+        [ Html.div [ Html.Attributes.style "display" "flex" ]
+            [ Html.div []
+                [ Html.div []
+                    [ Html.label []
+                        [ Html.text "Search for the titles you want to find matches for:"
+                        , Html.input [ Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
+                        ]
+                    , Html.button [ Html.Events.onClick FetchResults ] [ Html.text "Find matches" ]
+                    ]
+                , Html.table []
+                    [ Html.thead []
+                        [ Html.tr []
+                            [ Html.td [] [ Html.text "" ]
+                            , Html.td [] [ Html.text "Title" ]
+                            ]
+                        ]
+                    , Html.tbody []
+                        (List.map
+                            (\searchResult ->
+                                Html.tr []
+                                    [ Html.td []
+                                        [ Html.input [ Html.Attributes.type_ "checkbox", Html.Attributes.checked (List.member searchResult model.selectedTitles), Html.Events.onCheck (Toggle searchResult) ] []
+                                        ]
+                                    , Html.td []
+                                        [ Html.text searchResult.title
+                                        ]
+                                    ]
+                            )
+                            model.searchResults
+                        )
+                    ]
+                ]
+            , Html.aside []
+                [ Html.p [] [ Html.text "Selected titles" ]
+                , Html.table []
+                    [ Html.thead []
+                        [ Html.tr []
+                            [ Html.td [] [ Html.text "" ]
+                            , Html.td [] [ Html.text "Title" ]
+                            ]
+                        ]
+                    , Html.tbody []
+                        (List.map
+                            (\searchResult ->
+                                Html.tr []
+                                    [ Html.td []
+                                        [ Html.input [ Html.Attributes.type_ "checkbox", Html.Attributes.checked True, Html.Events.onCheck (Toggle searchResult) ] []
+                                        ]
+                                    , Html.td []
+                                        [ Html.text searchResult.title
+                                        ]
+                                    ]
+                            )
+                            model.selectedTitles
+                        )
+                    ]
+                ]
+            ]
+        , Maybe.map resultView model.result |> Maybe.withDefault (Html.text "")
         ]
     }
+
+
+resultView : R -> Html.Html msg
+resultView { mostCommonBooks, userBooks } =
+    Html.div []
+        [ Html.p [] [ Html.text "These books where the most common among the users that have read the same as you!" ]
+        , Html.p []
+            (List.map bookLink mostCommonBooks
+                |> List.intersperse (Html.text ", ")
+            )
+        , Html.ul []
+            (List.map
+                (\( userId, books ) ->
+                    Html.li []
+                        [ Html.text <| userId ++ " had the most books in common with you. Here are some of their other favorites"
+                        , Html.ul [] (List.map bookLink books |> List.map (\link -> Html.li [] [ link ]))
+                        ]
+                )
+                (userBooks |> Dict.toList)
+            )
+        ]
+
+
+bookLink : Book -> Html.Html msg
+bookLink { id, title } =
+    Html.a [ Html.Attributes.href ("https://www.goodreads.com/book/show/" ++ String.fromInt id), Html.Attributes.target "_blank" ] [ Html.text title ]
