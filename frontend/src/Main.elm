@@ -59,7 +59,7 @@ rDecoder =
 
 
 type alias Book =
-    { id : Int, title : String }
+    { id : Int, title : String, author : String }
 
 
 searchResultsDecoder : Json.Decode.Decoder (List Book)
@@ -69,14 +69,14 @@ searchResultsDecoder =
 
 bookDecoder : Json.Decode.Decoder Book
 bookDecoder =
-    Json.Decode.map2 Book
+    Json.Decode.map3 Book
         (Json.Decode.field "id" Json.Decode.int)
         (Json.Decode.field "title" Json.Decode.string)
+        (Json.Decode.field "author" Json.Decode.string)
 
 
 type Msg
-    = NoOp
-    | Search String
+    = Search String
     | DoSearch String
     | SearchResults (Result Http.Error (List Book))
     | Toggle Book Bool
@@ -89,9 +89,6 @@ update msg model =
     case msg of
         Search query ->
             ( { model | search = query }, Process.sleep 500 |> Task.perform (\_ -> DoSearch query) )
-
-        NoOp ->
-            Debug.todo "branch 'NoOp' not implemented"
 
         DoSearch query ->
             if model.search /= query then
@@ -173,6 +170,8 @@ view model =
                                         ]
                                     , Html.td []
                                         [ Html.text searchResult.title
+                                        , Html.br [] []
+                                        , Html.i [] [ Html.text searchResult.author ]
                                         ]
                                     ]
                             )
@@ -198,6 +197,8 @@ view model =
                                         ]
                                     , Html.td []
                                         [ Html.text searchResult.title
+                                        , Html.br [] []
+                                        , Html.i [] [ Html.text searchResult.author ]
                                         ]
                                     ]
                             )
@@ -215,9 +216,9 @@ resultView : R -> Html.Html msg
 resultView { mostCommonBooks, userBooks } =
     Html.div []
         [ Html.p [] [ Html.text "These books where the most common among the users that have read the same as you!" ]
-        , Html.p []
+        , Html.ul []
             (List.map bookLink mostCommonBooks
-                |> List.intersperse (Html.text ", ")
+                |> List.map (\a -> Html.li [] [ a ])
             )
         , Html.ul []
             (List.map
@@ -233,5 +234,9 @@ resultView { mostCommonBooks, userBooks } =
 
 
 bookLink : Book -> Html.Html msg
-bookLink { id, title } =
-    Html.a [ Html.Attributes.href ("https://www.goodreads.com/book/show/" ++ String.fromInt id), Html.Attributes.target "_blank" ] [ Html.text title ]
+bookLink { id, title, author } =
+    Html.a [ Html.Attributes.href ("https://www.goodreads.com/book/show/" ++ String.fromInt id), Html.Attributes.target "_blank" ]
+        [ Html.text title
+        , Html.br [] []
+        , Html.i [] [ Html.text author ]
+        ]

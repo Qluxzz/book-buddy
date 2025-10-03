@@ -78,7 +78,8 @@ LIMIT 20;
 SELECT
     gi.user_id,
     bim.book_id,
-    b.title
+    b.title,
+    a.name
 FROM 
     goodreads_interactions gi
 INNER JOIN
@@ -87,6 +88,9 @@ INNER JOIN
 INNER JOIN
     books b
     ON b.id = bim.book_id
+INNER JOIN
+    authors a
+    ON a.id = b.author_id
 WHERE
     -- Remove books the user entered, they have already read these
     bim.book_id NOT IN ({string.Join(",", unwantedBooks.Select(x => $"{x}"))})
@@ -96,30 +100,31 @@ WHERE
 
         using var reader = await command.ExecuteReaderAsync();
 
-        var usersHighestRatedBooks = new Dictionary<int, List<Book>>();
+        var usersHighestRatedBooks = new Dictionary<int, List<int>>();
 
-        var books = new Dictionary<int, string>();
+        var books = new Dictionary<int, Book>();
 
         while (await reader.ReadAsync())
         {
             var userId = reader.GetInt32(0);
             var bookId = reader.GetInt32(1);
             var bookTitle = reader.GetString(2);
+            var author = reader.GetString(3);
 
-            books.TryAdd(bookId, bookTitle);
+            books.TryAdd(bookId, new(bookId, bookTitle, author));
 
             if (!usersHighestRatedBooks.TryGetValue(userId, out var list))
-                usersHighestRatedBooks.Add(userId, [new(bookId, bookTitle)]);
+                usersHighestRatedBooks.Add(userId, [bookId]);
             else
-                list.Add(new(bookId, bookTitle));
+                list.Add(bookId);
         }
 
         var mostCommonBooks = usersHighestRatedBooks
             .SelectMany(kv => kv.Value)
-            .CountBy(x => x.Id)
+            .CountBy(id => id)
             .OrderByDescending(x => x.Value)
             .Take(booksPerUser)
-            .Select(kv => new Book(kv.Key, books[kv.Key]))
+            .Select(kv => books[kv.Key])
             .ToList();
 
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(mostCommonBooks));
@@ -129,7 +134,11 @@ WHERE
         return new(
             usersHighestRatedBooks.ToDictionary(
                 kv => kv.Key,
-                kv => kv.Value.OrderBy(_ => Guid.NewGuid()).Take(booksPerUser).ToList()
+                kv =>
+                    kv.Value.OrderBy(_ => Guid.NewGuid())
+                        .Take(booksPerUser)
+                        .Select(id => books[id])
+                        .ToList()
             ),
             mostCommonBooks
         );
@@ -145,7 +154,20 @@ WHERE
 
         using var command = connection.CreateCommand();
         command.CommandText = $"""
-SELECT id, title FROM books WHERE title LIKE $title ORDER BY popularity DESC LIMIT $amount
+SELECT 
+    b.id, 
+    b.title,
+    a.name
+FROM 
+    books b
+    INNER JOIN authors a
+        ON a.id = b.author_id
+WHERE 
+    title LIKE $title 
+ORDER BY 
+    popularity DESC 
+LIMIT 
+    $amount
 """;
 
         command.Parameters.AddWithValue("$title", $"%{needle}%");
@@ -158,8 +180,9 @@ SELECT id, title FROM books WHERE title LIKE $title ORDER BY popularity DESC LIM
         {
             var bookId = reader.GetInt32(0);
             var bookTitle = reader.GetString(1);
+            var author = reader.GetString(2);
 
-            matches.Add(new(bookId, bookTitle));
+            matches.Add(new(bookId, bookTitle, author));
         }
 
         await connection.CloseAsync();
@@ -167,7 +190,7 @@ SELECT id, title FROM books WHERE title LIKE $title ORDER BY popularity DESC LIM
         return matches;
     }
 
-    public record Book(int Id, string Title);
+    public record Book(int Id, string Title, string Author);
 
     public record Result(Dictionary<int, List<Book>> UserBooks, List<Book> MostCommonBooks);
 }
