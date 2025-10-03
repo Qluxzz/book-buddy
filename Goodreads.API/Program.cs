@@ -12,9 +12,6 @@ var app = builder.Build();
 
 app.UseAntiforgery();
 
-using var connection = new SqliteConnection("Data Source=../goodreads.db");
-await connection.OpenAsync();
-
 app.MapGet(
     "/api/search",
     async ([FromQuery] string query) =>
@@ -30,13 +27,9 @@ app.MapGet(
         var token = antiforgery.GetAndStoreTokens(context);
         var html = $"""
             <html>
-                <head>
-                <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.min.js"></script>
-                </head>
                 <body>
                <form action="/results" method="POST" enctype="multipart/form-data">
-                   <input name="{token.FormFieldName}" 
-                                    type="hidden" value="{token.RequestToken}" />
+                   <input name="{token.FormFieldName}" type="hidden" value="{token.RequestToken}" />
                    <label for="bookIds">Enter goodread book ids</label>
                    <textarea id="bookIds" name="bookIds"></textarea>
                    <input type="submit" />
@@ -77,7 +70,7 @@ app.MapPost(
             foreach (var book in usersHighestRatedBooks[user.UserId])
             {
                 builder.AppendLine(
-                    @$"<li><a href=""https://www.goodreads.com/book/show/{book}"" target=""_blank"">{book}</a></li>"
+                    @$"<li><a href=""https://www.goodreads.com/book/show/{book.Id}"" target=""_blank"">{book.Title}</a></li>"
                 );
             }
             builder.AppendLine("</ul>");
@@ -92,14 +85,17 @@ app.MapPost(
 
 app.Run();
 
-await connection.CloseAsync();
-
 // HELPER METHODS
 
-async Task<List<(int UserId, int MatchingBooks)>> GetUsersWithMatchingBooks(HashSet<int> bookIds)
+static async Task<List<(int UserId, int MatchingBooks)>> GetUsersWithMatchingBooks(
+    HashSet<int> bookIds
+)
 {
     if (bookIds.Count == 0)
         return [];
+
+    using var connection = new SqliteConnection("Data Source=../goodreads.db");
+    await connection.OpenAsync();
 
     using var command = connection.CreateCommand();
     command.CommandText = $"""
@@ -119,7 +115,7 @@ FROM (
             FROM 
                 book_id_map 
             WHERE 
-                book_id IN ({string.Join(",", bookIds.Select(x => $"'{x}'"))})
+                book_id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
         )
         AND rating > 3
     GROUP BY 
@@ -143,10 +139,12 @@ LIMIT 20;
         usersWithSameBooks.Add((userId, matchingBooks));
     }
 
+    await connection.CloseAsync();
+
     return usersWithSameBooks;
 }
 
-async Task<Dictionary<int, HashSet<int>>> GetHighestRatedBooksByUsers(
+static async Task<Dictionary<int, List<Book>>> GetHighestRatedBooksByUsers(
     HashSet<int> userIds,
     int booksPerUser = 5
 )
@@ -154,25 +152,31 @@ async Task<Dictionary<int, HashSet<int>>> GetHighestRatedBooksByUsers(
     if (userIds.Count == 0)
         return [];
 
+    using var connection = new SqliteConnection("Data Source=../goodreads.db");
+    await connection.OpenAsync();
+
     using var command = connection.CreateCommand();
     command.CommandText = $"""
-SELECT user_id, book_id FROM (
+SELECT user_id, book_id, title FROM (
     SELECT
         gi.user_id,
         bim.book_id,
+        b.title,
         ROW_NUMBER() OVER (
             PARTITION BY gi.user_id
-            ORDER BY gi.user_id
+            ORDER BY RANDOM()
         ) count
     FROM 
         goodreads_interactions gi
     INNER JOIN
         book_id_map bim 
-        ON bim.book_id_csv = gi.book_id 
+        ON bim.book_id_csv = gi.book_id
+    INNER JOIN
+        books b
+        ON b.id = bim.book_id
     WHERE 
-        gi.user_id IN ({string.Join(",", userIds.Select(x => $"'{x}'"))})
+        gi.user_id IN ({string.Join(",", userIds.Select(x => $"{x}"))})
         AND gi.rating = 5
-    ORDER BY RANDOM()
 ) X
 WHERE x.count <= $amount
 """;
@@ -181,25 +185,31 @@ WHERE x.count <= $amount
 
     using var reader = await command.ExecuteReaderAsync();
 
-    var usersHighestRatedBooks = new Dictionary<int, HashSet<int>>();
+    var usersHighestRatedBooks = new Dictionary<int, List<Book>>();
     while (await reader.ReadAsync())
     {
         var userId = reader.GetInt32(0);
         var bookId = reader.GetInt32(1);
+        var bookTitle = reader.GetString(2);
 
         if (!usersHighestRatedBooks.TryGetValue(userId, out var list))
-            usersHighestRatedBooks.Add(userId, [bookId]);
+            usersHighestRatedBooks.Add(userId, [new(bookId, bookTitle)]);
         else
-            list.Add(bookId);
+            list.Add(new(bookId, bookTitle));
     }
+
+    await connection.CloseAsync();
 
     return usersHighestRatedBooks;
 }
 
-async Task<List<SearchResult>> SearchByTitle(string needle, int maxResults = 20)
+static async Task<List<Book>> SearchByTitle(string needle, int maxResults = 20)
 {
     if (string.IsNullOrWhiteSpace(needle))
         return [];
+
+    using var connection = new SqliteConnection("Data Source=../goodreads.db");
+    await connection.OpenAsync();
 
     using var command = connection.CreateCommand();
     command.CommandText = $"""
@@ -211,7 +221,7 @@ SELECT id, title FROM book WHERE book.title LIKE $title ORDER BY popularity DESC
 
     using var reader = await command.ExecuteReaderAsync();
 
-    var matches = new List<SearchResult>();
+    var matches = new List<Book>();
     while (await reader.ReadAsync())
     {
         var bookId = reader.GetInt32(0);
@@ -219,6 +229,8 @@ SELECT id, title FROM book WHERE book.title LIKE $title ORDER BY popularity DESC
 
         matches.Add(new(bookId, bookTitle));
     }
+
+    await connection.CloseAsync();
 
     return matches;
 }
@@ -242,4 +254,4 @@ record Search
     }
 }
 
-record SearchResult(int BookId, string Title);
+record Book(int Id, string Title);
