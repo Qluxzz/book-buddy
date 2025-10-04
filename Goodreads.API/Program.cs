@@ -14,7 +14,7 @@ app.MapGet(
     "/api/search",
     async ([FromQuery] string query) =>
     {
-        return Results.Ok(await BookService.SearchByTitle(query));
+        return Results.Ok(await BookService.SearchForBooks(query));
     }
 );
 
@@ -24,16 +24,18 @@ app.MapPost(
     {
         var timer = Stopwatch.StartNew();
 
-        var usersWithSameBooks = await BookService.GetUsersWithMatchingBooks(bookIds);
+        var allEditionsBookIds = await BookService.GetAllIdsFromListOfBooks(bookIds);
+
+        var usersWithSameBooks = await BookService.GetUsersWithMatchingBooks(allEditionsBookIds);
         Console.WriteLine($"Finished GetUsersWithMatchingBooks in {timer.ElapsedMilliseconds}ms");
 
         if (usersWithSameBooks.Count == 0)
             return Results.Content("No users found with that book", "html/text");
 
         timer.Restart();
-        var result = await BookService.GetHighestRatedBooksByUsers(
+        var result = await BookService.FindMatchingBooks(
             [.. usersWithSameBooks.Select(x => x.UserId)],
-            bookIds
+            allEditionsBookIds
         );
         Console.WriteLine($"Finished GetHighestRatedBooksByUsers in {timer.ElapsedMilliseconds}ms");
 

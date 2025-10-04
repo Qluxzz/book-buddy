@@ -4,6 +4,13 @@ namespace Goodreads.API;
 
 public class BookService
 {
+    private static SqliteConnection GetConnection() => new("Data Source=../goodreads.db");
+
+    /// <summary>
+    /// For a set of book ids, find the users which have read the most of the books in the list
+    /// </summary>
+    /// <param name="bookIds"></param>
+    /// <returns></returns>
     public static async Task<List<(int UserId, int MatchingBooks)>> GetUsersWithMatchingBooks(
         HashSet<int> bookIds
     )
@@ -11,7 +18,7 @@ public class BookService
         if (bookIds.Count == 0)
             return [];
 
-        using var connection = new SqliteConnection("Data Source=../goodreads.db");
+        using var connection = GetConnection();
         await connection.OpenAsync();
 
         using var command = connection.CreateCommand();
@@ -25,15 +32,8 @@ FROM (
         RANK() OVER (ORDER BY COUNT(*) DESC) AS rnk
     FROM 
         goodreads_interactions 
-    WHERE 
-        book_id IN (
-            SELECT 
-                book_id_csv 
-            FROM 
-                book_id_map 
-            WHERE 
-                book_id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
-        )
+    WHERE
+        book_id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
         AND rating > 3
     GROUP BY 
         user_id 
@@ -61,7 +61,60 @@ LIMIT 20;
         return usersWithSameBooks;
     }
 
-    public static async Task<Result?> GetHighestRatedBooksByUsers(
+    /// <summary>
+    /// One book can appear multiple times in the data set,
+    /// since each edition of the book is given an unique id.
+    /// This method takes an initial list of book ids and
+    /// matches on the title and author of the book and returns a new list of all matching ids
+    /// </summary>
+    /// <param name="bookIds"></param>
+    /// <returns></returns>
+    public static async Task<HashSet<int>> GetAllIdsFromListOfBooks(HashSet<int> bookIds)
+    {
+        using var connection = GetConnection();
+        await connection.OpenAsync();
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+SELECT DISTINCT
+    bim.book_id_csv
+FROM books b
+INNER JOIN (
+    SELECT 
+        b.title,
+        b.author_id
+    FROM 
+        books b 
+    WHERE b.id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
+) y
+    ON b.title = y.title
+    AND b.author_id = y.author_id
+INNER JOIN book_id_map bim
+    ON bim.book_id = b.id
+""";
+        using var reader = await command.ExecuteReaderAsync();
+
+        var allBookIds = new HashSet<int>();
+        while (await reader.ReadAsync())
+        {
+            var id = reader.GetInt32(0);
+
+            allBookIds.Add(id);
+        }
+
+        await connection.CloseAsync();
+
+        return allBookIds;
+    }
+
+    /// <summary>
+    /// Returns a list of most common books, and a list of books for each user that has read the same books as you
+    /// </summary>
+    /// <param name="userIds">The list of ids that have the most books in common with the user's books</param>
+    /// <param name="unwantedBooks">The books the user has already read, removes these from the result</param>
+    /// <param name="booksPerUser">Limit how many books per user we return</param>
+    /// <returns></returns>
+    public static async Task<Result?> FindMatchingBooks(
         HashSet<int> userIds,
         HashSet<int> unwantedBooks,
         int booksPerUser = 5
@@ -70,7 +123,7 @@ LIMIT 20;
         if (userIds.Count == 0)
             return null;
 
-        using var connection = new SqliteConnection("Data Source=../goodreads.db");
+        using var connection = GetConnection();
         await connection.OpenAsync();
 
         using var command = connection.CreateCommand();
@@ -127,8 +180,6 @@ WHERE
             .Select(kv => books[kv.Key])
             .ToList();
 
-        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(mostCommonBooks));
-
         await connection.CloseAsync();
 
         return new(
@@ -144,18 +195,24 @@ WHERE
         );
     }
 
-    public static async Task<List<Book>> SearchByTitle(string needle, int maxResults = 20)
+    /// <summary>
+    /// Search by author or title
+    /// </summary>
+    /// <param name="needle"></param>
+    /// <param name="maxResults"></param>
+    /// <returns>A single match per unique combination of title and author</returns>
+    public static async Task<List<Book>> SearchForBooks(string needle, int maxResults = 20)
     {
         if (string.IsNullOrWhiteSpace(needle))
             return [];
 
-        using var connection = new SqliteConnection("Data Source=../goodreads.db");
+        using var connection = GetConnection();
         await connection.OpenAsync();
 
         using var command = connection.CreateCommand();
         command.CommandText = $"""
-SELECT 
-    b.id, 
+SELECT DISTINCT
+    MIN(b.id),
     b.title,
     a.name
 FROM 
@@ -163,14 +220,18 @@ FROM
     INNER JOIN authors a
         ON a.id = b.author_id
 WHERE 
-    title LIKE $title 
+    title LIKE $needle 
+    OR a.name LIKE $needle
+GROUP BY
+    b.title,
+    a.name
 ORDER BY 
     popularity DESC 
 LIMIT 
     $amount
 """;
 
-        command.Parameters.AddWithValue("$title", $"%{needle}%");
+        command.Parameters.AddWithValue("$needle", $"%{needle}%");
         command.Parameters.AddWithValue("$amount", maxResults);
 
         using var reader = await command.ExecuteReaderAsync();
