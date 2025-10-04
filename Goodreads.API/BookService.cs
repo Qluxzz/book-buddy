@@ -209,27 +209,25 @@ WHERE
 
         using var command = connection.CreateCommand();
         command.CommandText = $"""
-SELECT DISTINCT
+SELECT 
     MIN(b.id),
     b.title,
     a.name
-FROM 
-    books b
-    INNER JOIN authors a
-        ON a.id = b.author_id
-WHERE 
-    title LIKE $needle 
-    OR a.name LIKE $needle
+FROM books b
+INNER JOIN authors a
+    ON a.id = b.author_id
+WHERE b.id IN (
+    SELECT rowid FROM books_fts($needle)
+)
 GROUP BY
     b.title,
     a.name
-ORDER BY 
-    popularity DESC 
-LIMIT 
-    $amount
+ORDER BY
+    b.popularity DESC
+LIMIT $amount;
 """;
 
-        command.Parameters.AddWithValue("$needle", $"%{needle}%");
+        command.Parameters.AddWithValue("$needle", needle);
         command.Parameters.AddWithValue("$amount", maxResults);
 
         using var reader = await command.ExecuteReaderAsync();
