@@ -4,49 +4,65 @@ shopt -s expand_aliases
 
 alias log='echo $(date +"%Y-%m-%dT%H:%M:%S")'
 
-DB_FILE="goodreads_test_without_mapping_2.db"
-GOODREADS_INTERACTIONS_FILE="goodreads_interactions.csv"
-GOODREADS_BOOK_ID_MAP_FILE="book_id_map.csv"
-GOODREADS_BOOK_INFO_FILE="books_info.csv"
-GOODREADS_AUTHOR_FILE="authors.csv"
+if [ "$1" = "test" ]; then
+
+    log "Running in testing mode"
+
+    DB_FILE="test/goodreads.db"
+    GOODREADS_INTERACTIONS_FILE="test/goodreads_interactions.csv"
+    GOODREADS_BOOK_ID_MAP_FILE="test/book_id_map.csv"
+    GOODREADS_BOOK_INFO_FILE="test/books_info.csv"
+    GOODREADS_AUTHOR_FILE="test/authors.csv"
+
+    log "Removing test database if it exists"
+    rm -f $DB_FILE
+
+else
+
+    DB_FILE="goodreads.db"
+    GOODREADS_INTERACTIONS_FILE="goodreads_interactions.csv"
+    GOODREADS_BOOK_ID_MAP_FILE="book_id_map.csv"
+    GOODREADS_BOOK_INFO_FILE="books_info.csv"
+    GOODREADS_AUTHOR_FILE="authors.csv"
+
+    ### FILE DOWNLOAD ###
+
+    if [ ! -f "$GOODREADS_INTERACTIONS_FILE" ]; then
+        log "Goodreads interactions file not found, downloading!"
+        wget -O "$GOODREADS_INTERACTIONS_FILE" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_interactions.csv"
+    fi
+
+    if [ ! -f "$GOODREADS_BOOK_ID_MAP_FILE" ]; then
+        log "Goodreads book id map file not found, downloading!"
+        wget -O "$GOODREADS_BOOK_ID_MAP_FILE" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/book_id_map.csv"
+    fi
+
+    if [ ! -f "$GOODREADS_BOOK_INFO_FILE" ]; then
+        log "Goodreads book info file not found, downloading!"
+        wget -O "goodreads_books.json.gz" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_books.json.gz"
+        log "Decompressing gziped file"
+        gzip -d "goodreads_books.json.gz"
+        log "Formatting book info json data to csv file for database import"
+        # Ignore books without any authors
+        jq -r 'select(.authors | length > 0) | [((.book_id)|tonumber), ((.authors[0].author_id)|tonumber), ((.ratings_count | select(. != "") // "0")|tonumber), .title] | @csv' goodreads_books.json > $GOODREADS_BOOK_INFO_FILE
+    fi
+
+    if [ ! -f "$GOODREADS_AUTHOR_FILE" ]; then
+        log "Goodreads author info file not found, downloading!"
+        wget -O "goodreads_authors.json.gz" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_book_authors.json.gz"
+        log "Decompressing gziped file"
+        gzip -d "goodreads_authors.json.gz"
+        log "Formatting author info json data to csv file for database import"
+        jq -r '[((.author_id)|tonumber), .name] | @csv' goodreads_authors.json > $GOODREADS_AUTHOR_FILE
+    fi
+
+fi
 
 if [ -f "$DB_FILE" ]; then
     log "Database file already exists!"
     log "If you want to setup it again, remove the file and rerun this script"
     exit
 fi
-
-### FILE DOWNLOAD ###
-
-if [ ! -f "$GOODREADS_INTERACTIONS_FILE" ]; then
-    log "Goodreads interactions file not found, downloading!"
-    wget -O "$GOODREADS_INTERACTIONS_FILE" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_interactions.csv"
-fi
-
-if [ ! -f "$GOODREADS_BOOK_ID_MAP_FILE" ]; then
-    log "Goodreads book id map file not found, downloading!"
-    wget -O "$GOODREADS_BOOK_ID_MAP_FILE" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/book_id_map.csv"
-fi
-
-if [ ! -f "$GOODREADS_BOOK_INFO_FILE" ]; then
-    log "Goodreads book info file not found, downloading!"
-    wget -O "goodreads_books.json.gz" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_books.json.gz"
-    log "Decompressing gziped file"
-    gzip -d "goodreads_books.json.gz"
-    log "Formatting book info json data to csv file for database import"
-    # Ignore books without any authors
-    jq -r 'select(.authors | length > 0) | [((.book_id)|tonumber), ((.authors[0].author_id)|tonumber), ((.ratings_count | select(. != "") // "0")|tonumber), .title] | @csv' goodreads_books.json > $GOODREADS_BOOK_INFO_FILE
-fi
-
-if [ ! -f "$GOODREADS_AUTHOR_FILE" ]; then
-    log "Goodreads author info file not found, downloading!"
-    wget -O "goodreads_authors.json.gz" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_book_authors.json.gz"
-    log "Decompressing gziped file"
-    gzip -d "goodreads_authors.json.gz"
-    log "Formatting author info json data to csv file for database import"
-    jq -r '[((.author_id)|tonumber), .name] | @csv' goodreads_authors.json > $GOODREADS_AUTHOR_FILE
-fi
-
 
 ### DATABASE ###
 
@@ -61,20 +77,19 @@ sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE books(id INT PRIMARY KE
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_INFO_FILE books"
 
 log "Creating full text search table"
-sqlite3 $DB_FILE 'CREATE VIRTUAL TABLE books_fts USING fts5(title TEXT, author TEXT);'
+sqlite3 $DB_FILE 'CREATE VIRTUAL TABLE books_fts USING fts5(title, author);'
 log "Populating full text search table"
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' "INSERT INTO books_fts(rowid, title, author) SELECT b.id, b.title, a.name FROM books b INNER JOIN authors a ON a.id = b.author_id;"
 
 
 # Temporary tables which will be used to remove need for mapping book ids
 log "Importing book id map data"
-log "It's expected that we get FOREIGN KEY warnings here since we've removed books without an author"
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE book_id_map(book_id_csv INT PRIMARY KEY, book_id INT REFERENCES books(id));'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_ID_MAP_FILE book_id_map"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_ID_MAP_FILE book_id_map" 2> /dev/null # Ignore expected warnings about missing foreign key
 
 log "Importing goodreads interactions data, this will take a while"
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions_temp(user_id INT, book_id INT REFERENCES book_id_map(id), is_read INT, rating INT, is_reviewed INT);'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_INTERACTIONS_FILE goodreads_interactions_temp"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions_temp(user_id INT, book_id INT REFERENCES book_id_map(book_id_csv), is_read INT, rating INT, is_reviewed INT);'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_INTERACTIONS_FILE goodreads_interactions_temp" 2> /dev/null # Ignore expected warnings about missing foreign keys
 
 # Remove need for mapping table by mapping the temp and mapping data together into the table, then removing the temp data
 log "Mapping together book_id_map and goodreads_interactions data so we can skip mapping"
