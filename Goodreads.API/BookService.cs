@@ -40,8 +40,6 @@ LIMIT $amountOfUsers;
 
         command.Parameters.AddWithValue("$amountOfUsers", amountOfUsers);
 
-        Console.WriteLine(command.CommandText);
-
         using var reader = await command.ExecuteReaderAsync();
 
         var usersWithSameBooks = new Dictionary<int, int>();
