@@ -244,8 +244,8 @@ selectTitlesView model =
                     Html.text ""
             ]
         , titleSelector model.searchResults
-        , Html.aside [ Html.Attributes.style "margin-top" "10px", Html.Attributes.style "overflow" "hidden" ]
-            [ Html.p [] [ Html.text "Selected titles" ]
+        , Html.div [ Html.Attributes.class "selected-titles" ]
+            [ Html.p [] [ Html.text <| "Selected titles (" ++ String.fromInt (List.length model.selectedTitles) ++ ")" ]
             , titleSelector model.selectedTitles
             ]
         ]
@@ -253,7 +253,7 @@ selectTitlesView model =
 
 titleSelector : List Book -> Html.Html Msg
 titleSelector books =
-    Html.div [ Html.Attributes.style "border" "1px solid #ccc", Html.Attributes.style "overflow" "auto", Html.Attributes.style "width" "500px", Html.Attributes.style "height" "200px" ]
+    Html.div [ Html.Attributes.class "title-selector" ]
         [ Html.table [ Html.Attributes.style "width" "100%" ]
             [ Html.tbody []
                 (List.map
