@@ -48,3 +48,29 @@ h6 {
 }
 
 /* End of CSS reset */
+
+html,
+body {
+    height: 100%;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+}
+
+body>div {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-grow: 1;
+}
+
+tbody tr:nth-child(odd) {
+    background-color: #eee;
+}
+
+.selected {
+    background-color: orange !important;
+}

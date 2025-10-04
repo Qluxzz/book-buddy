@@ -19,7 +19,7 @@ type alias Flags =
 
 init : Flags -> ( Model, Cmd Msg )
 init _ =
-    ( Model "" [] [] Nothing, Cmd.none )
+    ( Model "" [] [] Nothing SelectTitlesView, Cmd.none )
 
 
 main : Program Flags Model Msg
@@ -37,11 +37,17 @@ subscriptions _ =
     Sub.none
 
 
+type View
+    = SelectTitlesView
+    | ResultsView
+
+
 type alias Model =
     { search : String
     , searchResults : List Book
     , selectedTitles : List Book
     , result : Maybe R
+    , currentView : View
     }
 
 
@@ -79,9 +85,11 @@ type Msg
     = Search String
     | DoSearch String
     | SearchResults (Result Http.Error (List Book))
-    | Toggle Book Bool
+    | Toggle Book
     | FetchResults
     | Results (Result Http.Error R)
+    | ShowTitleSelectionView
+    | ShowResultView
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -110,12 +118,12 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
-        Toggle value checked ->
-            if checked then
-                ( { model | selectedTitles = value :: model.selectedTitles }, Cmd.none )
+        Toggle value ->
+            if List.member value model.selectedTitles then
+                ( { model | selectedTitles = List.filter ((/=) value) model.selectedTitles }, Cmd.none )
 
             else
-                ( { model | selectedTitles = List.filter ((/=) value) model.selectedTitles }, Cmd.none )
+                ( { model | selectedTitles = value :: model.selectedTitles }, Cmd.none )
 
         FetchResults ->
             ( model
@@ -131,10 +139,16 @@ update msg model =
         Results v ->
             case v of
                 Ok v2 ->
-                    ( { model | result = Just v2 }, Cmd.none )
+                    ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
+
+        ShowTitleSelectionView ->
+            ( { model | currentView = SelectTitlesView }, Cmd.none )
+
+        ShowResultView ->
+            ( { model | currentView = ResultsView }, Cmd.none )
 
 
 
@@ -145,81 +159,21 @@ view : Model -> Browser.Document Msg
 view model =
     { title = "Goodreads Buddy"
     , body =
-        [ Html.div [ Html.Attributes.style "display" "flex" ]
-            [ Html.div []
-                [ Html.div []
-                    [ Html.label []
-                        [ Html.text "Search for the titles you want to find matches for:"
-                        , Html.input [ Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
-                        ]
-                    , Html.button [ Html.Events.onClick FetchResults ] [ Html.text "Find matches" ]
-                    ]
-                , Html.table []
-                    [ Html.thead []
-                        [ Html.tr []
-                            [ Html.td [] [ Html.text "" ]
-                            , Html.td [] [ Html.text "Title" ]
-                            ]
-                        ]
-                    , Html.tbody []
-                        (List.map
-                            (\searchResult ->
-                                Html.tr []
-                                    [ Html.td []
-                                        [ Html.input [ Html.Attributes.type_ "checkbox", Html.Attributes.checked (List.member searchResult model.selectedTitles), Html.Events.onCheck (Toggle searchResult) ] []
-                                        ]
-                                    , Html.td []
-                                        [ Html.text searchResult.title
-                                        , Html.br [] []
-                                        , Html.i [] [ Html.text searchResult.author ]
-                                        ]
-                                    ]
-                            )
-                            model.searchResults
-                        )
-                    ]
-                ]
-            , Html.aside []
-                [ Html.p [] [ Html.text "Selected titles" ]
-                , Html.table []
-                    [ Html.thead []
-                        [ Html.tr []
-                            [ Html.td [] [ Html.text "" ]
-                            , Html.td [] [ Html.text "Title" ]
-                            ]
-                        ]
-                    , Html.tbody []
-                        (List.map
-                            (\searchResult ->
-                                Html.tr []
-                                    [ Html.td []
-                                        [ Html.input [ Html.Attributes.type_ "checkbox", Html.Attributes.checked True, Html.Events.onCheck (Toggle searchResult) ] []
-                                        ]
-                                    , Html.td []
-                                        [ Html.text searchResult.title
-                                        , Html.br [] []
-                                        , Html.i [] [ Html.text searchResult.author ]
-                                        ]
-                                    ]
-                            )
-                            model.selectedTitles
-                        )
-                    ]
-                ]
-            ]
-        , Maybe.map resultView model.result |> Maybe.withDefault (Html.text "")
-        ]
+        case model.currentView of
+            SelectTitlesView ->
+                [ selectTitlesView model ]
+
+            ResultsView ->
+                [ Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "") ]
     }
 
 
-resultView : R -> Html.Html msg
-resultView { mostCommonBooks, userBooks } =
+resultView : Int -> R -> Html.Html Msg
+resultView selectedBooks { mostCommonBooks, userBooks } =
     Html.div []
-        [ Html.p [] [ Html.text "These books where the most common among the users that have read the same as you!" ]
-        , Html.ul []
-            (List.map bookLink mostCommonBooks
-                |> List.map (\a -> Html.li [] [ a ])
-            )
+        [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books where the most common among the users that have read the same as you!" ]
+        , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
+            (List.map bookLink mostCommonBooks)
         , Html.ul []
             (List.map
                 (\( userId, books ) ->
@@ -230,6 +184,72 @@ resultView { mostCommonBooks, userBooks } =
                 )
                 (userBooks |> Dict.toList)
             )
+        , Html.button [ Html.Events.onClick ShowTitleSelectionView ] [ Html.text "Go back and change selection" ]
+        ]
+
+
+selectTitlesView : Model -> Html.Html Msg
+selectTitlesView model =
+    Html.div [ Html.Attributes.style "display" "flex" ]
+        [ Html.div []
+            [ Html.label []
+                [ Html.text "Search for the titles you want to find matches for:"
+                , Html.input [ Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
+                ]
+            , Html.button [ Html.Events.onClick FetchResults, Html.Attributes.disabled (List.isEmpty model.selectedTitles) ] [ Html.text "Find matches" ]
+            , case model.result of
+                Just _ ->
+                    Html.button [ Html.Events.onClick ShowResultView ] [ Html.text "Show current result" ]
+
+                Nothing ->
+                    Html.text ""
+            ]
+        , Html.div [ Html.Attributes.style "max-height" "200px", Html.Attributes.style "overflow" "auto" ]
+            [ Html.table []
+                [ Html.thead []
+                    [ Html.tr []
+                        [ Html.td [] [ Html.text "Title" ]
+                        ]
+                    ]
+                , Html.tbody []
+                    (List.map
+                        (\searchResult ->
+                            Html.tr [ Html.Attributes.classList [ ( "selected", List.member searchResult model.selectedTitles ) ] ]
+                                [ Html.td [ Html.Events.onClick (Toggle searchResult) ]
+                                    [ Html.text searchResult.title
+                                    , Html.br [] []
+                                    , Html.i [] [ Html.text searchResult.author ]
+                                    ]
+                                ]
+                        )
+                        model.searchResults
+                    )
+                ]
+            ]
+        , Html.aside [ Html.Attributes.style "flex-basis" "40%", Html.Attributes.style "flex-shrink" "0", Html.Attributes.style "flex-grow" "0" ]
+            [ Html.p [] [ Html.text "Selected titles" ]
+            , Html.table []
+                [ Html.thead []
+                    [ Html.tr []
+                        [ Html.td [] [ Html.text "" ]
+                        , Html.td [] [ Html.text "Title" ]
+                        ]
+                    ]
+                , Html.tbody []
+                    (List.map
+                        (\searchResult ->
+                            Html.tr []
+                                [ Html.td [ Html.Events.onClick (Toggle searchResult) ]
+                                    [ Html.text searchResult.title
+                                    , Html.br [] []
+                                    , Html.i [] [ Html.text searchResult.author ]
+                                    ]
+                                ]
+                        )
+                        model.selectedTitles
+                    )
+                ]
+            ]
         ]
 
 

@@ -12,7 +12,8 @@ public class BookService
     /// <param name="bookIds"></param>
     /// <returns></returns>
     public static async Task<List<(int UserId, int MatchingBooks)>> GetUsersWithMatchingBooks(
-        HashSet<int> bookIds
+        HashSet<int> bookIds,
+        int amountOfUsers = 5
     )
     {
         if (bookIds.Count == 0)
@@ -40,8 +41,10 @@ FROM (
 ) x
 WHERE x.rnk = 1
 ORDER BY 2 DESC 
-LIMIT 20;
+LIMIT $amountOfUsers;
 """;
+
+        command.Parameters.AddWithValue("$amountOfUsers", amountOfUsers);
 
         Console.WriteLine(command.CommandText);
 
@@ -68,7 +71,7 @@ LIMIT 20;
     /// matches on the title and author of the book and returns a new list of all matching ids
     /// </summary>
     /// <param name="bookIds"></param>
-    /// <returns></returns>
+    /// <returns>List of book ids which is the key for goodreads interactions table</returns>
     public static async Task<HashSet<int>> GetAllIdsFromListOfBooks(HashSet<int> bookIds)
     {
         using var connection = GetConnection();
@@ -146,7 +149,7 @@ INNER JOIN
     ON a.id = b.author_id
 WHERE
     -- Remove books the user entered, they have already read these
-    bim.book_id NOT IN ({string.Join(",", unwantedBooks.Select(x => $"{x}"))})
+    bim.book_id_csv NOT IN ({string.Join(",", unwantedBooks.Select(x => $"{x}"))})
     AND gi.user_id IN ({string.Join(",", userIds.Select(x => $"{x}"))})
     AND gi.rating = 5
 """;
