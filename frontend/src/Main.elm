@@ -205,7 +205,7 @@ view model =
 resultView : Int -> R -> Html.Html Msg
 resultView selectedBooks { mostCommonBooks, similarUsers } =
     Html.div [ Html.Attributes.style "overflow" "hidden" ]
-        [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books where the most common among the users that have read the same as you!" ]
+        [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books have been read the most by users most similar to you!" ]
         , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
             (List.map bookLink mostCommonBooks)
         , Html.div [ Html.Attributes.style "border-top" "2px solid #ccc", Html.Attributes.style "padding-top" "10px", Html.Attributes.style "overflow" "auto", Html.Attributes.style "margin-top" "10px" ]

@@ -25,21 +25,15 @@ public class BookService
         using var command = connection.CreateCommand();
         command.CommandText = $"""
 SELECT 
-    * 
-FROM (
-    SELECT 
-        user_id, 
-        COUNT(*) amount,
-        RANK() OVER (ORDER BY COUNT(*) DESC) AS rnk
-    FROM 
-        goodreads_interactions 
-    WHERE
-        book_id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
-        AND rating = 5
-    GROUP BY 
-        user_id 
-) x
-WHERE x.rnk = 1
+    user_id, 
+    COUNT(*) amount
+FROM 
+    goodreads_interactions 
+WHERE
+    book_id IN ({string.Join(",", bookIds)})
+    AND rating > 3
+GROUP BY
+    user_id
 ORDER BY 2 DESC 
 LIMIT $amountOfUsers;
 """;
@@ -88,7 +82,7 @@ INNER JOIN (
         b.author_id
     FROM 
         books b 
-    WHERE b.id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
+    WHERE b.id IN ({string.Join(",", bookIds)})
 ) y
     ON b.title = y.title
     AND b.author_id = y.author_id
@@ -182,16 +176,18 @@ WHERE
 
         return new(
             [
-                .. usersHighestRatedBooks.Select(kv => new SimilarUser(
-                    kv.Key,
-                    [
-                        .. kv
-                            .Value.OrderBy(_ => Guid.NewGuid())
-                            .Take(booksPerUser)
-                            .Select(id => books[id]),
-                    ],
-                    usersWithBooksInCommon[kv.Key]
-                )),
+                .. usersHighestRatedBooks
+                    .Select(kv => new SimilarUser(
+                        kv.Key,
+                        [
+                            .. kv
+                                .Value.OrderBy(_ => Guid.NewGuid())
+                                .Take(booksPerUser)
+                                .Select(id => books[id]),
+                        ],
+                        usersWithBooksInCommon[kv.Key]
+                    ))
+                    .OrderByDescending(x => x.InCommon),
             ],
             mostCommonBooks
         );
