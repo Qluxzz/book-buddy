@@ -1,6 +1,8 @@
 # Goodreads user matchup
 
-Add your own books or user profile, we will match it against people who have similar taste in books to you and give you some recommendations based on what other books they have given a five star rating.
+Add the books you have read, want to read, or just want to find similar books to.
+
+The books you've entered are then matched against users which have read the same books as you and rated them, then we check what their top rated books are, and what books have been read the most of people with similar taste to you.
 
 # In use
 
