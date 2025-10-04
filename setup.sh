@@ -25,6 +25,13 @@ else
     GOODREADS_BOOK_INFO_FILE="books_info.csv"
     GOODREADS_AUTHOR_FILE="authors.csv"
 
+
+    if [ -f "$DB_FILE" ]; then
+        log "Database file already exists!"
+        log "If you want to setup it again, remove $DB_FILE and rerun this script"
+        exit
+    fi
+
     ### FILE DOWNLOAD ###
 
     if [ ! -f "$GOODREADS_INTERACTIONS_FILE" ]; then
@@ -56,12 +63,6 @@ else
         jq -r '[((.author_id)|tonumber), .name] | @csv' goodreads_authors.json > $GOODREADS_AUTHOR_FILE
     fi
 
-fi
-
-if [ -f "$DB_FILE" ]; then
-    log "Database file already exists!"
-    log "If you want to setup it again, remove the file and rerun this script"
-    exit
 fi
 
 ### DATABASE ###
