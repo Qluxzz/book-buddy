@@ -53,24 +53,36 @@ type alias Model =
 
 
 type alias R =
-    { userBooks : Dict.Dict String (List Book)
+    { similarUsers : List SimilarUser
     , mostCommonBooks : List Book
     }
+
+
+type alias SimilarUser =
+    { userId : Int, books : List Book, inCommon : Int }
 
 
 rDecoder : Json.Decode.Decoder R
 rDecoder =
     Json.Decode.map2 R
-        (Json.Decode.field "userBooks" (Json.Decode.dict (Json.Decode.list bookDecoder)))
-        (Json.Decode.field "mostCommonBooks" (Json.Decode.list bookDecoder))
+        (Json.Decode.field "similarUsers" (Json.Decode.list similarUserDecoder))
+        (Json.Decode.field "mostCommonBooks" booksDecoder)
 
 
 type alias Book =
     { id : Int, title : String, author : String }
 
 
-searchResultsDecoder : Json.Decode.Decoder (List Book)
-searchResultsDecoder =
+similarUserDecoder : Json.Decode.Decoder SimilarUser
+similarUserDecoder =
+    Json.Decode.map3 SimilarUser
+        (Json.Decode.field "userId" Json.Decode.int)
+        (Json.Decode.field "books" booksDecoder)
+        (Json.Decode.field "inCommon" Json.Decode.int)
+
+
+booksDecoder : Json.Decode.Decoder (List Book)
+booksDecoder =
     Json.Decode.list bookDecoder
 
 
@@ -97,7 +109,13 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Search query ->
-            ( { model | search = query }, Process.sleep 500 |> Task.perform (\_ -> DoSearch query) )
+            ( { model | search = query }
+            , if String.length query > 3 then
+                Process.sleep 500 |> Task.perform (\_ -> DoSearch query)
+
+              else
+                Cmd.none
+            )
 
         DoSearch query ->
             if model.search /= query then
@@ -114,7 +132,7 @@ update msg model =
                     [ Http.cancel model.searchRequestTrackerId
                     , Http.request
                         { url = Url.Builder.relative [ "api", "search" ] [ Url.Builder.string "query" query ]
-                        , expect = Http.expectJson SearchResults searchResultsDecoder
+                        , expect = Http.expectJson SearchResults booksDecoder
                         , method = "GET"
                         , headers = []
                         , body = Http.emptyBody
@@ -129,8 +147,9 @@ update msg model =
                 Ok r ->
                     ( { model | searchResults = r }, Cmd.none )
 
-                _ ->
-                    ( model, Cmd.none )
+                Err err ->
+                    Debug.log "Failed to get search results " err
+                        |> (\_ -> ( model, Cmd.none ))
 
         Toggle value ->
             if List.member value model.selectedTitles then
@@ -155,8 +174,9 @@ update msg model =
                 Ok v2 ->
                     ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
 
-                _ ->
-                    ( model, Cmd.none )
+                Err err ->
+                    Debug.log "Failed to get results " err
+                        |> (\_ -> ( model, Cmd.none ))
 
         ShowTitleSelectionView ->
             ( { model | currentView = SelectTitlesView }, Cmd.none )
@@ -183,7 +203,7 @@ view model =
 
 
 resultView : Int -> R -> Html.Html Msg
-resultView selectedBooks { mostCommonBooks, userBooks } =
+resultView selectedBooks { mostCommonBooks, similarUsers } =
     Html.div [ Html.Attributes.style "overflow" "hidden" ]
         [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books where the most common among the users that have read the same as you!" ]
         , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
@@ -191,17 +211,17 @@ resultView selectedBooks { mostCommonBooks, userBooks } =
         , Html.div [ Html.Attributes.style "border-top" "2px solid #ccc", Html.Attributes.style "padding-top" "10px", Html.Attributes.style "overflow" "auto", Html.Attributes.style "margin-top" "10px" ]
             [ Html.ul []
                 (List.map
-                    (\( userId, books ) ->
+                    (\{ userId, inCommon, books } ->
                         Html.li []
-                            [ Html.text <| userId ++ " had the most books in common with you. Here are some of their other favorites"
+                            [ Html.text <| String.fromInt userId ++ " had " ++ String.fromInt inCommon ++ " books in common with you. Here are some of their other favorites"
                             , Html.ul [] (List.map bookLink books |> List.map (\link -> Html.li [] [ link ]))
                             ]
                     )
-                    (userBooks |> Dict.toList)
+                    similarUsers
                 )
             ]
         , Html.button
-            [ Html.Attributes.style "position" "fixed", Html.Attributes.style "top" "0", Html.Attributes.style "left" "0", Html.Events.onClick ShowTitleSelectionView ]
+            [ Html.Attributes.style "position" "fixed", Html.Attributes.style "top" "10px", Html.Attributes.style "left" "10px", Html.Events.onClick ShowTitleSelectionView ]
             [ Html.text "Go back and change selection" ]
         ]
 
@@ -254,8 +274,11 @@ titleSelector books =
 
 bookLink : Book -> Html.Html msg
 bookLink { id, title, author } =
-    Html.a [ Html.Attributes.href ("https://www.goodreads.com/book/show/" ++ String.fromInt id), Html.Attributes.target "_blank" ]
-        [ Html.text title
+    Html.span []
+        [ Html.a
+            [ Html.Attributes.href ("https://www.goodreads.com/book/show/" ++ String.fromInt id), Html.Attributes.target "_blank" ]
+            [ Html.text title
+            ]
         , Html.br [] []
         , Html.i [] [ Html.text author ]
         ]

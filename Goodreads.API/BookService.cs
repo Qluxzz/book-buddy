@@ -11,7 +11,7 @@ public class BookService
     /// </summary>
     /// <param name="bookIds"></param>
     /// <returns></returns>
-    public static async Task<List<(int UserId, int MatchingBooks)>> GetUsersWithMatchingBooks(
+    public static async Task<Dictionary<int, int>> GetUsersWithMatchingBooks(
         HashSet<int> bookIds,
         int amountOfUsers = 5
     )
@@ -35,7 +35,7 @@ FROM (
         goodreads_interactions 
     WHERE
         book_id IN ({string.Join(",", bookIds.Select(x => $"{x}"))})
-        AND rating > 3
+        AND rating = 5
     GROUP BY 
         user_id 
 ) x
@@ -50,13 +50,13 @@ LIMIT $amountOfUsers;
 
         using var reader = await command.ExecuteReaderAsync();
 
-        var usersWithSameBooks = new List<(int, int)>();
+        var usersWithSameBooks = new Dictionary<int, int>();
         while (await reader.ReadAsync())
         {
             var userId = reader.GetInt32(0);
             var matchingBooks = reader.GetInt32(1);
 
-            usersWithSameBooks.Add((userId, matchingBooks));
+            usersWithSameBooks.Add(userId, matchingBooks);
         }
 
         await connection.CloseAsync();
@@ -116,12 +116,12 @@ INNER JOIN (
     /// <param name="booksPerUser">Limit how many books per user we return</param>
     /// <returns></returns>
     public static async Task<Result?> FindMatchingBooks(
-        HashSet<int> userIds,
+        Dictionary<int, int> usersWithBooksInCommon,
         HashSet<int> unwantedBooks,
         int booksPerUser = 5
     )
     {
-        if (userIds.Count == 0)
+        if (usersWithBooksInCommon.Count == 0)
             return null;
 
         using var connection = GetConnection();
@@ -144,8 +144,8 @@ INNER JOIN
     ON a.id = b.author_id
 WHERE
     -- Remove books the user entered, they have already read these
-    gi.book_id NOT IN ({string.Join(",", unwantedBooks.Select(x => $"{x}"))})
-    AND gi.user_id IN ({string.Join(",", userIds.Select(x => $"{x}"))})
+    gi.book_id NOT IN ({string.Join(",", unwantedBooks)})
+    AND gi.user_id IN ({string.Join(",", usersWithBooksInCommon.Keys)})
     AND gi.rating = 5
 """;
 
@@ -181,14 +181,18 @@ WHERE
         await connection.CloseAsync();
 
         return new(
-            usersHighestRatedBooks.ToDictionary(
-                kv => kv.Key,
-                kv =>
-                    kv.Value.OrderBy(_ => Guid.NewGuid())
-                        .Take(booksPerUser)
-                        .Select(id => books[id])
-                        .ToList()
-            ),
+            [
+                .. usersHighestRatedBooks.Select(kv => new SimilarUser(
+                    kv.Key,
+                    [
+                        .. kv
+                            .Value.OrderBy(_ => Guid.NewGuid())
+                            .Take(booksPerUser)
+                            .Select(id => books[id]),
+                    ],
+                    usersWithBooksInCommon[kv.Key]
+                )),
+            ],
             mostCommonBooks
         );
     }
@@ -251,5 +255,7 @@ LIMIT
 
     public record Book(int Id, string Title, string Author);
 
-    public record Result(Dictionary<int, List<Book>> UserBooks, List<Book> MostCommonBooks);
+    public record Result(List<SimilarUser> SimilarUsers, List<Book> MostCommonBooks);
+
+    public record SimilarUser(int UserId, List<Book> Books, int InCommon);
 }

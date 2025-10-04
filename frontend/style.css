@@ -84,3 +84,8 @@ li:not(:first-child) {
 tr {
     height: 50px;
 }
+
+a {
+    color: #000;
+    text-decoration: underline;
+}

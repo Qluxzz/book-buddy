@@ -33,10 +33,7 @@ app.MapPost(
             return Results.Content("No users found with that book", "html/text");
 
         timer.Restart();
-        var result = await BookService.FindMatchingBooks(
-            [.. usersWithSameBooks.Select(x => x.UserId)],
-            allEditionsBookIds
-        );
+        var result = await BookService.FindMatchingBooks(usersWithSameBooks, allEditionsBookIds);
         Console.WriteLine($"Finished GetHighestRatedBooksByUsers in {timer.ElapsedMilliseconds}ms");
 
         return Results.Ok(result);
