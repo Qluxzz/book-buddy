@@ -1,61 +1,97 @@
 #!/bin/bash
 set -e
+shopt -s expand_aliases
 
-DB_FILE="goodreads.db"
+alias log='echo $(date +"%Y-%m-%dT%H:%M:%S")'
+
+DB_FILE="goodreads_test_without_mapping_2.db"
 GOODREADS_INTERACTIONS_FILE="goodreads_interactions.csv"
 GOODREADS_BOOK_ID_MAP_FILE="book_id_map.csv"
-GOODREADS_BOOK_INFO_FILE="book_info.csv"
+GOODREADS_BOOK_INFO_FILE="books_info.csv"
 GOODREADS_AUTHOR_FILE="authors.csv"
 
 if [ -f "$DB_FILE" ]; then
-    echo "Database file already exists!"
-    echo "If you want to setup it again, remove the file and rerun this script"
+    log "Database file already exists!"
+    log "If you want to setup it again, remove the file and rerun this script"
     exit
 fi
 
+### FILE DOWNLOAD ###
+
 if [ ! -f "$GOODREADS_INTERACTIONS_FILE" ]; then
-    echo "Goodreads interactions file not found, downloading!"
+    log "Goodreads interactions file not found, downloading!"
     wget -O "$GOODREADS_INTERACTIONS_FILE" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_interactions.csv"
 fi
 
 if [ ! -f "$GOODREADS_BOOK_ID_MAP_FILE" ]; then
-    echo "Goodreads book id map file not found, downloading!"
+    log "Goodreads book id map file not found, downloading!"
     wget -O "$GOODREADS_BOOK_ID_MAP_FILE" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/book_id_map.csv"
 fi
 
 if [ ! -f "$GOODREADS_BOOK_INFO_FILE" ]; then
-    echo "Goodreads book info file not found, downloading!"
+    log "Goodreads book info file not found, downloading!"
     wget -O "goodreads_books.json.gz" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_books.json.gz"
-    echo "Decompressing gziped file"
+    log "Decompressing gziped file"
     gzip -d "goodreads_books.json.gz"
-    echo "Formatting book info json data to csv file for database import"
+    log "Formatting book info json data to csv file for database import"
     # Ignore books without any authors
     jq -r 'select(.authors | length > 0) | [((.book_id)|tonumber), ((.authors[0].author_id)|tonumber), ((.ratings_count | select(. != "") // "0")|tonumber), .title] | @csv' goodreads_books.json > $GOODREADS_BOOK_INFO_FILE
 fi
 
 if [ ! -f "$GOODREADS_AUTHOR_FILE" ]; then
-    echo "Goodreads author info file not found, downloading!"
+    log "Goodreads author info file not found, downloading!"
     wget -O "goodreads_authors.json.gz" "https://mcauleylab.ucsd.edu/public_datasets/gdrive/goodreads/goodreads_book_authors.json.gz"
-    echo "Decompressing gziped file"
+    log "Decompressing gziped file"
     gzip -d "goodreads_authors.json.gz"
-    echo "Formatting author info json data to csv file for database import"
+    log "Formatting author info json data to csv file for database import"
     jq -r '[((.author_id)|tonumber), .name] | @csv' goodreads_authors.json > $GOODREADS_AUTHOR_FILE
 fi
 
-echo "Creating tables in database"
-echo "CREATE TABLE goodreads_interactions(user_id INT, book_id INT, is_read INT, rating INT, is_reviewed INT)" | sqlite3 $DB_FILE
-echo "CREATE TABLE book_id_map(book_id_csv INT, book_id INT);" | sqlite3 $DB_FILE
-echo "CREATE TABLE books(id INT, author_id INT, popularity INT, title TEXT);" | sqlite3 $DB_FILE
-echo "CREATE TABLE authors(id INT, name TEXT);" | sqlite3 $DB_FILE
 
-echo "Importing goodreads interactions data, this might take a while"
-echo ".import --csv $GOODREADS_INTERACTIONS_FILE goodreads_interactions" | sqlite3 $DB_FILE
+### DATABASE ###
 
-echo "Importing goodreads book id map data, this might take a while"
-echo ".import --csv $GOODREADS_BOOK_ID_MAP_FILE book_id_map" | sqlite3 $DB_FILE
+log "Setting up database"
 
-echo "Importing goodreads book data, this might take a while"
-echo ".import --csv $GOODREADS_BOOK_INFO_FILE books" | sqlite3 $DB_FILE
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE authors(id INT PRIMARY KEY, name TEXT);'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE books(id INT PRIMARY KEY, author_id INT REFERENCES authors(id), popularity INT, title TEXT);'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE book_id_map(book_id_csv INT PRIMARY KEY, book_id INT REFERENCES books(id));'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions(user_id INT, book_id INT REFERENCES books(id), is_read INT, rating INT, is_reviewed INT);'
 
-echo "Importing author data, this might take a while"
-echo ".import --csv $GOODREADS_AUTHOR_FILE authors" | sqlite3 $DB_FILE
+log "Importing data"
+
+log "Importing authors data"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_AUTHOR_FILE authors"
+log "Importing book data"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_INFO_FILE books"
+log "Importing book id map data"
+log "It's expected that we get FOREIGN KEY warnings here since we've removed books without an author"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_ID_MAP_FILE book_id_map"
+
+log "Importing goodreads interactions data, this will take a while"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_INTERACTIONS_FILE goodreads_interactions_temp"
+
+# Remove need for mapping table by mapping the temp and mapping data together into the table, then removing the temp data
+log "Mapping together book_id_map and goodreads_interactions data so we can skip mapping"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO goodreads_interactions (user_id, book_id, is_read, rating, is_reviewed) SELECT git.user_id, bim.book_id, git.is_read, git.rating, git.is_reviewed FROM goodreads_interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id;'
+log "Removing temp tables"
+sqlite3 $DB_FILE 'DROP TABLE book_id_map;' 'DROP TABLE goodreads_interactions_temp;'
+
+
+log "Setting up indexes, this will take a while"
+
+# goodreads_interactions
+sqlite3 $DB_FILE "CREATE INDEX idx_gi_bookid_rating_userid ON goodreads_interactions(book_id, rating, user_id);"
+sqlite3 $DB_FILE "CREATE INDEX idx_gi_userid_rating_bookid ON goodreads_interactions(user_id, rating, book_id);"
+
+# books
+sqlite3 $DB_FILE "CREATE INDEX idx_books_id ON books(id);"
+sqlite3 $DB_FILE "CREATE INDEX idx_books_title_author ON books(title, author_id);"
+sqlite3 $DB_FILE "CREATE INDEX idx_books_authorid ON books(author_id);"
+
+# authors
+sqlite3 $DB_FILE "CREATE INDEX idx_authors_id ON authors(id);"
+
+log "Vacuuming database to reduce file size after removal of temp tables"
+sqlite3 $DB_FILE "VACUUM;"
+
+log "Setup is finished and database is ready for use!"

@@ -80,7 +80,7 @@ LIMIT $amountOfUsers;
         using var command = connection.CreateCommand();
         command.CommandText = $"""
 SELECT DISTINCT
-    bim.book_id_csv
+    b.id
 FROM books b
 INNER JOIN (
     SELECT 
@@ -92,8 +92,6 @@ INNER JOIN (
 ) y
     ON b.title = y.title
     AND b.author_id = y.author_id
-INNER JOIN book_id_map bim
-    ON bim.book_id = b.id
 """;
         using var reader = await command.ExecuteReaderAsync();
 
@@ -133,23 +131,20 @@ INNER JOIN book_id_map bim
         command.CommandText = $"""
 SELECT
     gi.user_id,
-    bim.book_id,
+    b.id,
     b.title,
     a.name
 FROM 
     goodreads_interactions gi
 INNER JOIN
-    book_id_map bim 
-    ON bim.book_id_csv = gi.book_id
-INNER JOIN
     books b
-    ON b.id = bim.book_id
+    ON b.id = gi.book_id
 INNER JOIN
     authors a
     ON a.id = b.author_id
 WHERE
     -- Remove books the user entered, they have already read these
-    bim.book_id_csv NOT IN ({string.Join(",", unwantedBooks.Select(x => $"{x}"))})
+    gi.book_id NOT IN ({string.Join(",", unwantedBooks.Select(x => $"{x}"))})
     AND gi.user_id IN ({string.Join(",", userIds.Select(x => $"{x}"))})
     AND gi.rating = 5
 """;
