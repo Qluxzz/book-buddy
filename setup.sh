@@ -54,8 +54,11 @@ log "Setting up database"
 
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE authors(id INT PRIMARY KEY, name TEXT);'
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE books(id INT PRIMARY KEY, author_id INT REFERENCES authors(id), popularity INT, title TEXT);'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions(user_id INT, book_id INT REFERENCES books(id), rating INT);'
+
+# Temporary tables which will be used to remove need for mapping book ids
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE book_id_map(book_id_csv INT PRIMARY KEY, book_id INT REFERENCES books(id));'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions(user_id INT, book_id INT REFERENCES books(id), is_read INT, rating INT, is_reviewed INT);'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions_temp(user_id INT, book_id INT REFERENCES book_id_map(id), is_read INT, rating INT, is_reviewed INT);'
 
 log "Importing data"
 
@@ -72,7 +75,7 @@ sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_INTERACTION
 
 # Remove need for mapping table by mapping the temp and mapping data together into the table, then removing the temp data
 log "Mapping together book_id_map and goodreads_interactions data so we can skip mapping"
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO goodreads_interactions (user_id, book_id, is_read, rating, is_reviewed) SELECT git.user_id, bim.book_id, git.is_read, git.rating, git.is_reviewed FROM goodreads_interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id;'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO goodreads_interactions (user_id, book_id, rating) SELECT git.user_id, bim.book_id, git.rating FROM goodreads_interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id;'
 log "Removing temp tables"
 sqlite3 $DB_FILE 'DROP TABLE book_id_map;' 'DROP TABLE goodreads_interactions_temp;'
 
