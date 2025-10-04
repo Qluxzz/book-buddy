@@ -19,7 +19,7 @@ type alias Flags =
 
 init : Flags -> ( Model, Cmd Msg )
 init _ =
-    ( Model "" [] [] Nothing SelectTitlesView, Cmd.none )
+    ( Model "" [] [] Nothing SelectTitlesView "", Cmd.none )
 
 
 main : Program Flags Model Msg
@@ -48,6 +48,7 @@ type alias Model =
     , selectedTitles : List Book
     , result : Maybe R
     , currentView : View
+    , searchRequestTrackerId : String
     }
 
 
@@ -103,11 +104,24 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( model
-                , Http.get
-                    { url = Url.Builder.relative [ "api", "search" ] [ Url.Builder.string "query" query ]
-                    , expect = Http.expectJson SearchResults searchResultsDecoder
-                    }
+                let
+                    trackerId =
+                        "searchingFor" ++ query ++ "Request"
+                in
+                ( { model | searchRequestTrackerId = trackerId }
+                , Cmd.batch
+                    -- Cancel previous request, if any
+                    [ Http.cancel model.searchRequestTrackerId
+                    , Http.request
+                        { url = Url.Builder.relative [ "api", "search" ] [ Url.Builder.string "query" query ]
+                        , expect = Http.expectJson SearchResults searchResultsDecoder
+                        , method = "GET"
+                        , headers = []
+                        , body = Http.emptyBody
+                        , timeout = Just 10000
+                        , tracker = Just trackerId
+                        }
+                    ]
                 )
 
         SearchResults result ->
