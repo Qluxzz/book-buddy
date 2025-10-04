@@ -170,85 +170,70 @@ view model =
 
 resultView : Int -> R -> Html.Html Msg
 resultView selectedBooks { mostCommonBooks, userBooks } =
-    Html.div []
+    Html.div [ Html.Attributes.style "overflow" "hidden" ]
         [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books where the most common among the users that have read the same as you!" ]
         , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
             (List.map bookLink mostCommonBooks)
-        , Html.ul []
-            (List.map
-                (\( userId, books ) ->
-                    Html.li []
-                        [ Html.text <| userId ++ " had the most books in common with you. Here are some of their other favorites"
-                        , Html.ul [] (List.map bookLink books |> List.map (\link -> Html.li [] [ link ]))
-                        ]
+        , Html.div [ Html.Attributes.style "border-top" "2px solid #ccc", Html.Attributes.style "padding-top" "10px", Html.Attributes.style "overflow" "auto", Html.Attributes.style "margin-top" "10px" ]
+            [ Html.ul []
+                (List.map
+                    (\( userId, books ) ->
+                        Html.li []
+                            [ Html.text <| userId ++ " had the most books in common with you. Here are some of their other favorites"
+                            , Html.ul [] (List.map bookLink books |> List.map (\link -> Html.li [] [ link ]))
+                            ]
+                    )
+                    (userBooks |> Dict.toList)
                 )
-                (userBooks |> Dict.toList)
-            )
-        , Html.button [ Html.Events.onClick ShowTitleSelectionView ] [ Html.text "Go back and change selection" ]
+            ]
+        , Html.button
+            [ Html.Attributes.style "position" "fixed", Html.Attributes.style "top" "0", Html.Attributes.style "left" "0", Html.Events.onClick ShowTitleSelectionView ]
+            [ Html.text "Go back and change selection" ]
         ]
 
 
 selectTitlesView : Model -> Html.Html Msg
 selectTitlesView model =
-    Html.div [ Html.Attributes.style "display" "flex" ]
+    Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
         [ Html.div []
             [ Html.label []
                 [ Html.text "Search for the titles you want to find matches for:"
-                , Html.input [ Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
+                , Html.br [] []
+                , Html.input [ Html.Attributes.style "margin-left" "10px", Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
                 ]
-            , Html.button [ Html.Events.onClick FetchResults, Html.Attributes.disabled (List.isEmpty model.selectedTitles) ] [ Html.text "Find matches" ]
+            , Html.button [ Html.Attributes.style "margin-left" "10px", Html.Events.onClick FetchResults, Html.Attributes.disabled (List.isEmpty model.selectedTitles) ] [ Html.text "Find matches" ]
             , case model.result of
                 Just _ ->
-                    Html.button [ Html.Events.onClick ShowResultView ] [ Html.text "Show current result" ]
+                    Html.button [ Html.Attributes.style "margin-left" "10px", Html.Events.onClick ShowResultView ] [ Html.text "Show current result" ]
 
                 Nothing ->
                     Html.text ""
             ]
-        , Html.div [ Html.Attributes.style "max-height" "200px", Html.Attributes.style "overflow" "auto" ]
-            [ Html.table []
-                [ Html.thead []
-                    [ Html.tr []
-                        [ Html.td [] [ Html.text "Title" ]
-                        ]
-                    ]
-                , Html.tbody []
-                    (List.map
-                        (\searchResult ->
-                            Html.tr [ Html.Attributes.classList [ ( "selected", List.member searchResult model.selectedTitles ) ] ]
-                                [ Html.td [ Html.Events.onClick (Toggle searchResult) ]
-                                    [ Html.text searchResult.title
-                                    , Html.br [] []
-                                    , Html.i [] [ Html.text searchResult.author ]
-                                    ]
-                                ]
-                        )
-                        model.searchResults
-                    )
-                ]
-            ]
-        , Html.aside [ Html.Attributes.style "flex-basis" "40%", Html.Attributes.style "flex-shrink" "0", Html.Attributes.style "flex-grow" "0" ]
+        , titleSelector model.searchResults
+        , Html.aside [ Html.Attributes.style "margin-top" "10px", Html.Attributes.style "overflow" "hidden" ]
             [ Html.p [] [ Html.text "Selected titles" ]
-            , Html.table []
-                [ Html.thead []
-                    [ Html.tr []
-                        [ Html.td [] [ Html.text "" ]
-                        , Html.td [] [ Html.text "Title" ]
-                        ]
-                    ]
-                , Html.tbody []
-                    (List.map
-                        (\searchResult ->
-                            Html.tr []
-                                [ Html.td [ Html.Events.onClick (Toggle searchResult) ]
-                                    [ Html.text searchResult.title
-                                    , Html.br [] []
-                                    , Html.i [] [ Html.text searchResult.author ]
-                                    ]
+            , titleSelector model.selectedTitles
+            ]
+        ]
+
+
+titleSelector : List Book -> Html.Html Msg
+titleSelector books =
+    Html.div [ Html.Attributes.style "border" "1px solid #ccc", Html.Attributes.style "overflow" "auto", Html.Attributes.style "width" "500px", Html.Attributes.style "height" "200px" ]
+        [ Html.table [ Html.Attributes.style "width" "100%" ]
+            [ Html.tbody []
+                (List.map
+                    (\searchResult ->
+                        Html.tr []
+                            [ Html.td [ Html.Events.onClick (Toggle searchResult) ]
+                                [ Html.text searchResult.title
+                                , Html.br [] []
+                                , Html.i [] [ Html.text searchResult.author ]
                                 ]
-                        )
-                        model.selectedTitles
+                            ]
                     )
-                ]
+                    books
+                )
             ]
         ]
 
