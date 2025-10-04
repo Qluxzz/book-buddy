@@ -50,39 +50,38 @@ fi
 
 ### DATABASE ###
 
-log "Setting up database"
-
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE authors(id INT PRIMARY KEY, name TEXT);'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE books(id INT PRIMARY KEY, author_id INT REFERENCES authors(id), popularity INT, title TEXT);'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions(user_id INT, book_id INT REFERENCES books(id), rating INT);'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE VIRTUAL TABLE books_fts USING fts5(title TEXT, author TEXT);'
-
-# Temporary tables which will be used to remove need for mapping book ids
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE book_id_map(book_id_csv INT PRIMARY KEY, book_id INT REFERENCES books(id));'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions_temp(user_id INT, book_id INT REFERENCES book_id_map(id), is_read INT, rating INT, is_reviewed INT);'
-
-log "Importing data"
+log "Initializing database"
 
 log "Importing authors data"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE authors(id INT PRIMARY KEY, name TEXT);'
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_AUTHOR_FILE authors"
 
 log "Importing book data"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE books(id INT PRIMARY KEY, author_id INT REFERENCES authors(id), popularity INT, title TEXT);'
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_INFO_FILE books"
 
-log "Importing book id map data"
-log "It's expected that we get FOREIGN KEY warnings here since we've removed books without an author"
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_ID_MAP_FILE book_id_map"
-
-log "Populating full text search for title and author"
+log "Creating full text search table"
+sqlite3 $DB_FILE 'CREATE VIRTUAL TABLE books_fts USING fts5(title TEXT, author TEXT);'
+log "Populating full text search table"
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' "INSERT INTO books_fts(rowid, title, author) SELECT b.id, b.title, a.name FROM books b INNER JOIN authors a ON a.id = b.author_id;"
 
+
+# Temporary tables which will be used to remove need for mapping book ids
+log "Importing book id map data"
+log "It's expected that we get FOREIGN KEY warnings here since we've removed books without an author"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE book_id_map(book_id_csv INT PRIMARY KEY, book_id INT REFERENCES books(id));'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_BOOK_ID_MAP_FILE book_id_map"
+
 log "Importing goodreads interactions data, this will take a while"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions_temp(user_id INT, book_id INT REFERENCES book_id_map(id), is_read INT, rating INT, is_reviewed INT);'
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $GOODREADS_INTERACTIONS_FILE goodreads_interactions_temp"
 
 # Remove need for mapping table by mapping the temp and mapping data together into the table, then removing the temp data
 log "Mapping together book_id_map and goodreads_interactions data so we can skip mapping"
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE goodreads_interactions(user_id INT, book_id INT REFERENCES books(id), rating INT);'
 sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO goodreads_interactions (user_id, book_id, rating) SELECT git.user_id, bim.book_id, git.rating FROM goodreads_interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id;'
-log "Removing temp tables"
+
+log "Removing temporary tables"
 sqlite3 $DB_FILE 'DROP TABLE book_id_map;' 'DROP TABLE goodreads_interactions_temp;'
 
 
@@ -102,5 +101,8 @@ sqlite3 $DB_FILE "CREATE INDEX idx_authors_id ON authors(id);"
 
 log "Vacuuming database to reduce file size after removal of temp tables"
 sqlite3 $DB_FILE "VACUUM;"
+
+log "Analyzing indexes to improve performance"
+sqlite3 $DB_FILE "ANALYZE;"
 
 log "Setup is finished and database is ready for use!"
