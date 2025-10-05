@@ -18,4 +18,4 @@ You are then shown a results page with the books most commonly rated by users wi
 
 **REQUIRES ~15 GB of free space**
 
-- Run setup.sh, which will download all requires file, format them and import them into a single sqlite database that the backend uses.
+- Run setup.sh in backend/API/Data, which will download all requires file, format them and import them into a single sqlite database that the backend uses.
