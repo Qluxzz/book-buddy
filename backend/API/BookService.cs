@@ -31,7 +31,6 @@ FROM
     interactions 
 WHERE
     book_id IN ({string.Join(",", bookIds)})
-    AND rating = 5
 GROUP BY
     user_id
 ORDER BY 2 DESC 
@@ -138,7 +137,6 @@ WHERE
     -- Remove books the user entered, they have already read these
     i.book_id NOT IN ({string.Join(",", unwantedBooks)})
     AND i.user_id IN ({string.Join(",", usersWithBooksInCommon.Keys)})
-    AND i.rating = 5
 """;
 
         using var reader = await command.ExecuteReaderAsync();
