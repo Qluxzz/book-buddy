@@ -7,7 +7,7 @@ public class BookService
     private static SqliteConnection GetConnection() => new("Data Source=Data/data.db");
 
     /// <summary>
-    /// For a set of book ids, find the users which have read the most of the books in the list
+    /// For a set of book ids, find the users which have read and rated the books you have read
     /// </summary>
     /// <param name="bookIds"></param>
     /// <returns></returns>
