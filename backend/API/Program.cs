@@ -1,17 +1,31 @@
 using System.Diagnostics;
-using Goodreads.API;
+using API;
+using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddAntiforgery();
+builder.Services.AddOutputCache();
 
 var app = builder.Build();
 
-app.UseAntiforgery();
+app.UseOutputCache();
+
+app.Use(
+    async (context, next) =>
+    {
+        var timer = Stopwatch.StartNew();
+        await next(context);
+        Console.WriteLine(
+            $"Request {context.Request.GetEncodedPathAndQuery()} took {timer.ElapsedMilliseconds} ms"
+        );
+    }
+);
 
 app.MapGet(
     "/api/search",
+    [OutputCache(Duration = int.MaxValue)]
     async ([FromQuery] string query) =>
     {
         return Results.Ok(await BookService.SearchForBooks(query));
@@ -20,21 +34,17 @@ app.MapGet(
 
 app.MapPost(
     "/api/results",
+    [OutputCache(Duration = int.MaxValue)]
     async ([FromBody] HashSet<int> bookIds, ILogger<Program> logger) =>
     {
-        var timer = Stopwatch.StartNew();
-
         var allEditionsBookIds = await BookService.GetAllIdsFromListOfBooks(bookIds);
 
         var usersWithSameBooks = await BookService.GetUsersWithMatchingBooks(allEditionsBookIds);
-        Console.WriteLine($"Finished GetUsersWithMatchingBooks in {timer.ElapsedMilliseconds}ms");
 
         if (usersWithSameBooks.Count == 0)
             return Results.Content("No users found with that book", "html/text");
 
-        timer.Restart();
         var result = await BookService.FindMatchingBooks(usersWithSameBooks, allEditionsBookIds);
-        Console.WriteLine($"Finished GetHighestRatedBooksByUsers in {timer.ElapsedMilliseconds}ms");
 
         return Results.Ok(result);
     }

@@ -191,7 +191,7 @@ update msg model =
 
 view : Model -> Browser.Document Msg
 view model =
-    { title = "Goodreads Buddy"
+    { title = "Book Buddy"
     , body =
         case model.currentView of
             SelectTitlesView ->

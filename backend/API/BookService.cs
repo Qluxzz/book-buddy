@@ -1,10 +1,10 @@
 using Microsoft.Data.Sqlite;
 
-namespace Goodreads.API;
+namespace API;
 
 public class BookService
 {
-    private static SqliteConnection GetConnection() => new("Data Source=../goodreads.db");
+    private static SqliteConnection GetConnection() => new("Data Source=Data/data.db");
 
     /// <summary>
     /// For a set of book ids, find the users which have read the most of the books in the list
@@ -28,10 +28,10 @@ SELECT
     user_id, 
     COUNT(*) amount
 FROM 
-    goodreads_interactions 
+    interactions 
 WHERE
     book_id IN ({string.Join(",", bookIds)})
-    AND rating > 3
+    AND rating = 5
 GROUP BY
     user_id
 ORDER BY 2 DESC 
@@ -58,12 +58,12 @@ LIMIT $amountOfUsers;
 
     /// <summary>
     /// One book can appear multiple times in the data set,
-    /// since each edition of the book is given an unique id.
+    /// since each edition of the book is iven an unique id.
     /// This method takes an initial list of book ids and
     /// matches on the title and author of the book and returns a new list of all matching ids
     /// </summary>
     /// <param name="bookIds"></param>
-    /// <returns>List of book ids which is the key for goodreads interactions table</returns>
+    /// <returns>List of all book ids found for title</returns>
     public static async Task<HashSet<int>> GetAllIdsFromListOfBooks(HashSet<int> bookIds)
     {
         using var connection = GetConnection();
@@ -122,23 +122,23 @@ INNER JOIN (
         using var command = connection.CreateCommand();
         command.CommandText = $"""
 SELECT
-    gi.user_id,
+    i.user_id,
     b.id,
     b.title,
     a.name
 FROM 
-    goodreads_interactions gi
+    interactions i
 INNER JOIN
     books b
-    ON b.id = gi.book_id
+    ON b.id = i.book_id
 INNER JOIN
     authors a
     ON a.id = b.author_id
 WHERE
     -- Remove books the user entered, they have already read these
-    gi.book_id NOT IN ({string.Join(",", unwantedBooks)})
-    AND gi.user_id IN ({string.Join(",", usersWithBooksInCommon.Keys)})
-    AND gi.rating = 5
+    i.book_id NOT IN ({string.Join(",", unwantedBooks)})
+    AND i.user_id IN ({string.Join(",", usersWithBooksInCommon.Keys)})
+    AND i.rating = 5
 """;
 
         using var reader = await command.ExecuteReaderAsync();
