@@ -94,8 +94,8 @@ sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $INTERACTIONS_FILE int
 
 # Remove need for mapping table by mapping the temp and mapping data together into the table, then removing the temp data
 log "Mapping together book_id_map and interactions data so we can skip mapping"
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE interactions(user_id INT, book_id INT REFERENCES books(id), rating INT);'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO interactions (user_id, book_id, rating) SELECT git.user_id, bim.book_id, git.rating FROM interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id WHERE git.rating = 5;'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE interactions(user_id INT, book_id INT REFERENCES books(id));'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO interactions (user_id, book_id) SELECT git.user_id, bim.book_id FROM interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id WHERE git.rating = 5;'
 
 log "Removing temporary tables"
 sqlite3 $DB_FILE 'DROP TABLE book_id_map;' 'DROP TABLE interactions_temp;'
@@ -103,17 +103,7 @@ sqlite3 $DB_FILE 'DROP TABLE book_id_map;' 'DROP TABLE interactions_temp;'
 
 log "Setting up indexes, this will take a while"
 
-# interactions
-sqlite3 $DB_FILE "CREATE INDEX idx_gi_bookid_rating_userid ON interactions(book_id, rating, user_id);"
-sqlite3 $DB_FILE "CREATE INDEX idx_gi_userid_rating_bookid ON interactions(user_id, rating, book_id);"
-
-# books
-sqlite3 $DB_FILE "CREATE INDEX idx_books_id ON books(id);"
-sqlite3 $DB_FILE "CREATE INDEX idx_books_title_author ON books(title, author_id);"
-sqlite3 $DB_FILE "CREATE INDEX idx_books_authorid ON books(author_id);"
-
-# authors
-sqlite3 $DB_FILE "CREATE INDEX idx_authors_id ON authors(id);"
+# TODO: Add updated indexes for removal of sub 5 star rating
 
 log "Vacuuming database to reduce file size after removal of temp tables"
 sqlite3 $DB_FILE "VACUUM;"

@@ -57,7 +57,7 @@ LIMIT $amountOfUsers;
 
     /// <summary>
     /// One book can appear multiple times in the data set,
-    /// since each edition of the book is iven an unique id.
+    /// since each edition of the book is given an unique id.
     /// This method takes an initial list of book ids and
     /// matches on the title and author of the book and returns a new list of all matching ids
     /// </summary>
