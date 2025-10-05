@@ -15,12 +15,227 @@
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📚</text></svg>"
     />
     <script src="elm.js" type="text/javascript"></script>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/sql-wasm.js"
+      integrity="sha512-Yra4xuTWinXfBpG2ftgDX8MVmMiOev1FtqiYs51+kEna/5peD0kZqAL1syYCH61f9gxmAFidIJz42IKcRhWMkw=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
   </head>
 
   <body>
     <pre id="elm"></pre>
     <script type="text/javascript">
-      Elm.Main.init({ node: document.getElementById("elm") })
+      const elm = Elm.Main.init({ node: document.getElementById("elm") })
+
+      const sqlPromise = window.initSqlJs({
+        locateFile: (file) => `https://sql.js.org/dist/${file}`,
+      })
+
+      const dataPromise = fetch("http://localhost:5215/api/db").then((res) =>
+        res.arrayBuffer()
+      )
+
+      Promise.all([sqlPromise, dataPromise]).then(([SQL, buf]) => {
+        const db = new SQL.Database(new Uint8Array(buf))
+
+        console.log("Ready to use!")
+
+        /* TODO: Need to recompile WASM module with fts5 support
+        const searchQuery = db.prepare(`
+          SELECT
+              MIN(b.id),
+              b.title,
+              a.name
+          FROM books b
+          INNER JOIN authors a
+              ON a.id = b.author_id
+          WHERE b.id IN (
+              SELECT rowid FROM books_fts($needle)
+          )
+          GROUP BY
+              b.title,
+              a.name
+          ORDER BY
+              b.popularity DESC
+          LIMIT $amount;
+        `)
+
+        */
+
+        elm.ports.search.subscribe((query) => {
+          const result = []
+
+          db.each(
+            `
+            SELECT
+              MIN(b.id) id,
+              b.title,
+              a.name author
+            FROM books b
+            INNER JOIN authors a
+                ON a.id = b.author_id
+            WHERE b.title LIKE $needle OR a.name LIKE $needle
+            GROUP BY
+                b.title,
+                a.name
+            ORDER BY
+                b.popularity DESC
+            LIMIT $amount;
+          `,
+            {
+              $needle: `%${query}%`,
+              $amount: 5,
+            },
+            (row) => result.push(row)
+          )
+
+          elm.ports.searchResults.send(result)
+        })
+
+        elm.ports.calculateResult.subscribe((bookIds) => {
+          const allBookIds = getAllBookIds(bookIds)
+
+          console.log(allBookIds)
+
+          const usersWithMatchingBooks = getUsersWithMatchingBooks(allBookIds)
+
+          console.log(usersWithMatchingBooks)
+
+          const matchingBooks = getMatchingBooks(
+            [...usersWithMatchingBooks.keys()],
+            allBookIds
+          )
+
+          elm.ports.getResults.send(matchingBooks)
+        })
+
+        /**
+         * @returns {{ userRatedBooks: Map<int, int[]>, mostCommonBooks}}
+         */
+        function getMatchingBooks(userIds, unwantedBooks) {
+          /** @type {Map<int, { title: string, name: string }>} */
+          const books = new Map()
+          /** @type {Map<int, int[]>} */
+          const userRatedBooks = new Map()
+          db.each(
+            `
+            WITH filtered_interactions AS (
+                SELECT *
+                FROM interactions
+                WHERE 
+                    user_id IN (${userIds.join(",")})
+                    AND book_id NOT IN (${unwantedBooks.join(",")})
+            )
+            SELECT
+                i.user_id,
+                b.id,
+                b.title,
+                a.name
+            FROM 
+                filtered_interactions i
+            INNER JOIN
+                books b
+                ON b.id = i.book_id
+            INNER JOIN
+                authors a
+                ON a.id = b.author_id
+          `,
+            {},
+            (row) => {
+              books.set(row.id, { title: row.title, author: row.name })
+              if (userRatedBooks.has(row["user_id"])) {
+                const existing = userRatedBooks.get(row["user_id"])
+                existing.push(row.id)
+              } else {
+                userRatedBooks.set(row["user_id"], [row.id])
+              }
+            }
+          )
+
+          const mostCommonBooks = [
+            ...[...userRatedBooks.values()]
+              .flat()
+              .reduce((acc, id) => {
+                acc.set(id, (acc.get(id) ?? 0) + 1)
+                return acc
+              }, new Map())
+              [Symbol.iterator](),
+          ]
+            .sort(([ak, av], [bk, bv]) => av - bv)
+            .slice(0, 5)
+            .map(([k, v]) => ({ id: k, ...books.get(k) }))
+
+          return {
+            mostCommonBooks,
+            similarUsers: [...userRatedBooks[Symbol.iterator]()].map(
+              ([key, ids]) => ({
+                userId: key,
+                inCommon: ids.length,
+                books: ids
+                  .toSorted(() => Math.random() - 0.5)
+                  .slice(0, 5)
+                  .map((id) => ({ id, ...books.get(id) })),
+              })
+            ),
+          }
+        }
+
+        /**
+         * @returns {int[]}
+         */
+        function getAllBookIds(bookIds) {
+          const result = []
+          db.each(
+            `
+            SELECT DISTINCT
+                b.id
+            FROM books b
+            INNER JOIN (
+                SELECT
+                    b.title,
+                    b.author_id
+                FROM
+                    books b
+                WHERE b.id IN (${bookIds.join(",")})
+            ) y
+                ON b.title = y.title
+                AND b.author_id = y.author_id
+          `,
+            {},
+            (row) => result.push(row.id)
+          )
+
+          return result
+        }
+
+        /**
+         * @returns {Map<int, int>}
+         */
+        function getUsersWithMatchingBooks(bookIds) {
+          const result = new Map()
+
+          const usersWithMatchingBooks = db.each(
+            `
+            SELECT 
+                user_id, 
+                COUNT(*) amount
+            FROM 
+                interactions 
+            WHERE
+                book_id IN (${bookIds.join(",")})
+            GROUP BY
+                user_id
+            ORDER BY 2 DESC 
+            LIMIT 5
+          `,
+            {},
+            (row) => result.set(row["user_id"], row.amount)
+          )
+
+          return result
+        }
+      })
     </script>
     <noscript>
       This app requires JavaScript, please enable it and reload the page!

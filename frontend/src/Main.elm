@@ -1,16 +1,29 @@
-module Main exposing (init, main, update, view)
+port module Main exposing (init, main, update, view)
 
 import Browser
-import Dict
 import Html
 import Html.Attributes
 import Html.Events
-import Http
 import Json.Decode
 import Json.Encode
 import Process
 import Task
-import Url.Builder
+
+
+
+-- PORTS
+
+
+port search : String -> Cmd msg
+
+
+port searchResults : (Json.Encode.Value -> msg) -> Sub msg
+
+
+port calculateResult : List Int -> Cmd msg
+
+
+port getResults : (Json.Encode.Value -> msg) -> Sub msg
 
 
 type alias Flags =
@@ -34,7 +47,10 @@ main =
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
-    Sub.none
+    Sub.batch
+        [ searchResults SearchResults
+        , getResults Results
+        ]
 
 
 type View
@@ -97,10 +113,10 @@ bookDecoder =
 type Msg
     = Search String
     | DoSearch String
-    | SearchResults (Result Http.Error (List Book))
+    | SearchResults Json.Encode.Value
     | Toggle Book
     | FetchResults
-    | Results (Result Http.Error R)
+    | Results Json.Encode.Value
     | ShowTitleSelectionView
     | ShowResultView
 
@@ -122,33 +138,15 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                let
-                    trackerId =
-                        "searchingFor" ++ query ++ "Request"
-                in
-                ( { model | searchRequestTrackerId = trackerId }
-                , Cmd.batch
-                    -- Cancel previous request, if any
-                    [ Http.cancel model.searchRequestTrackerId
-                    , Http.request
-                        { url = Url.Builder.relative [ "api", "search" ] [ Url.Builder.string "query" query ]
-                        , expect = Http.expectJson SearchResults booksDecoder
-                        , method = "GET"
-                        , headers = []
-                        , body = Http.emptyBody
-                        , timeout = Just 10000
-                        , tracker = Just trackerId
-                        }
-                    ]
-                )
+                ( model, search query )
 
         SearchResults result ->
-            case result of
+            case Json.Decode.decodeValue booksDecoder result of
                 Ok r ->
                     ( { model | searchResults = r }, Cmd.none )
 
                 Err err ->
-                    Debug.log "Failed to get search results " err
+                    Debug.log "Failed to get search results" (Debug.toString err)
                         |> (\_ -> ( model, Cmd.none ))
 
         Toggle value ->
@@ -160,22 +158,16 @@ update msg model =
 
         FetchResults ->
             ( model
-            , Http.post
-                { url = Url.Builder.relative [ "api", "results" ] []
-                , body =
-                    Http.jsonBody <|
-                        Json.Encode.list Json.Encode.int (List.map .id model.selectedTitles)
-                , expect = Http.expectJson Results rDecoder
-                }
+            , calculateResult (List.map .id model.selectedTitles)
             )
 
         Results v ->
-            case v of
+            case Json.Decode.decodeValue rDecoder v of
                 Ok v2 ->
                     ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
 
                 Err err ->
-                    Debug.log "Failed to get results " err
+                    Debug.log "Failed to deserialize result" (Debug.toString err)
                         |> (\_ -> ( model, Cmd.none ))
 
         ShowTitleSelectionView ->

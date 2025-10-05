@@ -4,7 +4,13 @@ namespace API;
 
 public class BookService
 {
-    private static SqliteConnection GetConnection() => new("Data Source=Data/data.db");
+    private static readonly string ConnectionString = new SqliteConnectionStringBuilder()
+    {
+        DataSource = "Data/data_js.db",
+        Mode = SqliteOpenMode.ReadOnly,
+    }.ToString();
+
+    private static SqliteConnection GetConnection() => new(ConnectionString);
 
     /// <summary>
     /// For a set of book ids, find the users which have read and rated the books you have read
@@ -120,24 +126,29 @@ INNER JOIN (
 
         using var command = connection.CreateCommand();
         command.CommandText = $"""
+WITH filtered_interactions AS (
+    SELECT *
+    FROM interactions
+    WHERE 
+        user_id IN ({string.Join(",", usersWithBooksInCommon.Keys)})
+        AND book_id NOT IN ({string.Join(",", unwantedBooks)})
+)
 SELECT
     i.user_id,
     b.id,
     b.title,
     a.name
 FROM 
-    interactions i
+    filtered_interactions i
 INNER JOIN
     books b
     ON b.id = i.book_id
 INNER JOIN
     authors a
     ON a.id = b.author_id
-WHERE
-    -- Remove books the user entered, they have already read these
-    i.book_id NOT IN ({string.Join(",", unwantedBooks)})
-    AND i.user_id IN ({string.Join(",", usersWithBooksInCommon.Keys)})
 """;
+
+        Console.WriteLine(command.CommandText);
 
         using var reader = await command.ExecuteReaderAsync();
 

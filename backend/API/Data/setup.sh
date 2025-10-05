@@ -8,7 +8,7 @@ if [ "$1" = "test" ]; then
 
     log "Running in testing mode"
 
-    DB_FILE="test/data.db"
+    DB_FILE="test/data_js.db"
     INTERACTIONS_FILE="test/interactions.csv"
     BOOK_ID_MAP_FILE="test/book_id_map.csv"
     BOOK_INFO_FILE="test/books_info.csv"
@@ -19,7 +19,7 @@ if [ "$1" = "test" ]; then
 
 else
 
-    DB_FILE="data.db"
+    DB_FILE="data_js.db"
     INTERACTIONS_FILE="interactions.csv"
     BOOK_ID_MAP_FILE="book_id_map.csv"
     BOOK_INFO_FILE="books_info.csv"
@@ -94,8 +94,9 @@ sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' ".import --csv $INTERACTIONS_FILE int
 
 # Remove need for mapping table by mapping the temp and mapping data together into the table, then removing the temp data
 log "Mapping together book_id_map and interactions data so we can skip mapping"
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE interactions(user_id INT, book_id INT REFERENCES books(id));'
-sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO interactions (user_id, book_id) SELECT git.user_id, bim.book_id FROM interactions_temp git INNER JOIN book_id_map bim ON bim.book_id_csv = git.book_id WHERE git.rating = 5;'
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'CREATE TABLE interactions(book_id INT REFERENCES books(id), user_id INT, PRIMARY KEY (book_id, user_id));'
+# We only keep rows with a five star rating, which means we don't need a column for the rating.
+sqlite3 $DB_FILE 'PRAGMA foreign_keys=ON;' 'INSERT INTO interactions (book_id, user_id) SELECT bim.book_id, it.user_id FROM interactions_temp it INNER JOIN book_id_map bim ON bim.book_id_csv = it.book_id WHERE it.rating = 5;'
 
 log "Removing temporary tables"
 sqlite3 $DB_FILE 'DROP TABLE book_id_map;' 'DROP TABLE interactions_temp;'
