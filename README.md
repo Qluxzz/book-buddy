@@ -1,4 +1,4 @@
-# Goodreads user matchup
+# Book Buddy
 
 Add the books you have read, want to read, or just want to find similar books to.
 
