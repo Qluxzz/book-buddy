@@ -26,18 +26,21 @@ port calculateResult : List Int -> Cmd msg
 port getResults : (Json.Encode.Value -> msg) -> Sub msg
 
 
+port loadingDone : (Bool -> msg) -> Sub msg
+
+
 type alias Flags =
     ()
 
 
 init : Flags -> ( Model, Cmd Msg )
 init _ =
-    ( Model "" [] [] Nothing SelectTitlesView "", Cmd.none )
+    ( Model True "" [] [] Nothing SelectTitlesView "", Cmd.none )
 
 
 main : Program Flags Model Msg
 main =
-    Browser.document
+    Browser.element
         { init = init
         , view = view
         , update = update
@@ -50,6 +53,7 @@ subscriptions _ =
     Sub.batch
         [ searchResults SearchResults
         , getResults Results
+        , loadingDone LoadingDone
         ]
 
 
@@ -59,7 +63,8 @@ type View
 
 
 type alias Model =
-    { search : String
+    { loading : Bool
+    , search : String
     , searchResults : List Book
     , selectedTitles : List Book
     , result : Maybe R
@@ -119,11 +124,15 @@ type Msg
     | Results Json.Encode.Value
     | ShowTitleSelectionView
     | ShowResultView
+    | LoadingDone Bool
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        LoadingDone _ ->
+            ( { model | loading = False }, Cmd.none )
+
         Search query ->
             ( { model | search = query }
             , if String.length query > 3 then
@@ -145,9 +154,8 @@ update msg model =
                 Ok r ->
                     ( { model | searchResults = r }, Cmd.none )
 
-                Err err ->
-                    Debug.log "Failed to get search results" (Debug.toString err)
-                        |> (\_ -> ( model, Cmd.none ))
+                Err _ ->
+                    ( model, Cmd.none )
 
         Toggle value ->
             if List.member value model.selectedTitles then
@@ -166,9 +174,8 @@ update msg model =
                 Ok v2 ->
                     ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
 
-                Err err ->
-                    Debug.log "Failed to deserialize result" (Debug.toString err)
-                        |> (\_ -> ( model, Cmd.none ))
+                Err _ ->
+                    ( model, Cmd.none )
 
         ShowTitleSelectionView ->
             ( { model | currentView = SelectTitlesView }, Cmd.none )
@@ -181,17 +188,18 @@ update msg model =
 -- VIEW
 
 
-view : Model -> Browser.Document Msg
+view : Model -> Html.Html Msg
 view model =
-    { title = "Book Buddy"
-    , body =
+    if model.loading then
+        Html.text "Loading data!!"
+
+    else
         case model.currentView of
             SelectTitlesView ->
-                [ selectTitlesView model ]
+                selectTitlesView model
 
             ResultsView ->
-                [ Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "") ]
-    }
+                Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
 
 
 resultView : Int -> R -> Html.Html Msg

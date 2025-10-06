@@ -20,6 +20,8 @@
   <body>
     <pre id="elm"></pre>
     <script type="text/javascript">
+      const elm = Elm.Main.init({ node: document.getElementById("elm") })
+
       const worker = new Worker("worker.sql-wasm.js")
       worker.onmessage = () => {
         console.log("Database opened")
@@ -37,8 +39,6 @@
             id: i,
           })
         }
-
-        const elm = Elm.Main.init({ node: document.getElementById("elm") })
 
         elm.ports.search.subscribe((query) => {
           const result = []
@@ -129,7 +129,7 @@
 
         function usersWithMatchingBooks(unwantedBooks) {
           return function ({ id, results }) {
-            const userIds = results[0].values.map(([userId, count]) => userId)
+            const userAndCount = new Map(results[0].values)
 
             postMessage(
               {
@@ -139,7 +139,7 @@
                 SELECT *
                 FROM interactions
                 WHERE
-                    user_id IN (${userIds.join(",")})
+                    user_id IN (${[...userAndCount.keys()].join(",")})
                     AND book_id NOT IN (${unwantedBooks.join(",")})
             )
             SELECT
@@ -157,54 +157,56 @@
                 ON a.id = b.author_id
           `,
               },
-              matchingBooks
+              matchingBooks(userAndCount)
             )
           }
         }
 
-        function matchingBooks({ id, results }) {
-          /** @type {Map<int, { title: string, name: string }>} */
-          const books = new Map()
-          /** @type {Map<int, int[]>} */
-          const userRatedBooks = new Map()
+        function matchingBooks(usersAndCount) {
+          return function ({ id, results }) {
+            /** @type {Map<int, { title: string, name: string }>} */
+            const books = new Map()
+            /** @type {Map<int, int[]>} */
+            const userRatedBooks = new Map()
 
-          for (const [userId, id, title, author] of results[0].values) {
-            books.set(id, { title, author })
+            for (const [userId, id, title, author] of results[0].values) {
+              books.set(id, { title, author })
 
-            const existing = userRatedBooks.get(userId)
-            if (existing) {
-              existing.push(id)
-            } else {
-              userRatedBooks.set(userId, [id])
+              const existing = userRatedBooks.get(userId)
+              if (existing) {
+                existing.push(id)
+              } else {
+                userRatedBooks.set(userId, [id])
+              }
             }
+
+            const mostCommonBooks = [
+              ...[...userRatedBooks.values()]
+                .flat()
+                .reduce((acc, id) => {
+                  acc.set(id, (acc.get(id) ?? 0) + 1)
+                  return acc
+                }, new Map())
+                [Symbol.iterator](),
+            ]
+              .sort(([ak, av], [bk, bv]) => av - bv)
+              .slice(0, 5)
+              .map(([k, v]) => ({ id: k, ...books.get(k) }))
+
+            elm.ports.getResults.send({
+              mostCommonBooks,
+              similarUsers: [...userRatedBooks[Symbol.iterator]()].map(
+                ([key, ids]) => ({
+                  userId: key,
+                  inCommon: usersAndCount.get(key) ?? 0,
+                  books: ids
+                    .toSorted(() => Math.random() - 0.5)
+                    .slice(0, 5)
+                    .map((id) => ({ id, ...books.get(id) })),
+                })
+              ),
+            })
           }
-
-          const mostCommonBooks = [
-            ...[...userRatedBooks.values()]
-              .flat()
-              .reduce((acc, id) => {
-                acc.set(id, (acc.get(id) ?? 0) + 1)
-                return acc
-              }, new Map())
-              [Symbol.iterator](),
-          ]
-            .sort(([ak, av], [bk, bv]) => av - bv)
-            .slice(0, 5)
-            .map(([k, v]) => ({ id: k, ...books.get(k) }))
-
-          elm.ports.getResults.send({
-            mostCommonBooks,
-            similarUsers: [...userRatedBooks[Symbol.iterator]()].map(
-              ([key, ids]) => ({
-                userId: key,
-                inCommon: ids.length,
-                books: ids
-                  .toSorted(() => Math.random() - 0.5)
-                  .slice(0, 5)
-                  .map((id) => ({ id, ...books.get(id) })),
-              })
-            ),
-          })
         }
 
         worker.onmessage = ({ data }) => {
@@ -229,6 +231,8 @@
             action: "open",
             buffer: x,
           })
+
+          elm.ports.loadingDone.send(true)
         })
 
       /* TODO: Need to recompile WASM module with fts5 support
