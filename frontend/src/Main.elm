@@ -1,32 +1,14 @@
-port module Main exposing (init, main, update, view)
+module Main exposing (init, main, update, view)
 
 import Browser
+import Dict
 import Html
 import Html.Attributes
 import Html.Events
+import Http
 import Json.Decode
-import Json.Encode
 import Process
 import Task
-
-
-
--- PORTS
-
-
-port search : String -> Cmd msg
-
-
-port searchResults : (Json.Encode.Value -> msg) -> Sub msg
-
-
-port calculateResult : List Int -> Cmd msg
-
-
-port getResults : (Json.Encode.Value -> msg) -> Sub msg
-
-
-port loadingDone : (Bool -> msg) -> Sub msg
 
 
 type alias Flags =
@@ -35,7 +17,7 @@ type alias Flags =
 
 init : Flags -> ( Model, Cmd Msg )
 init _ =
-    ( Model True "" [] [] Nothing SelectTitlesView "", Cmd.none )
+    ( Model "" [] [] Nothing SelectTitlesView "" [] Dict.empty, Cmd.batch [ getBookInfo, getSimilarBooks ] )
 
 
 main : Program Flags Model Msg
@@ -50,11 +32,7 @@ main =
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
-    Sub.batch
-        [ searchResults SearchResults
-        , getResults Results
-        , loadingDone LoadingDone
-        ]
+    Sub.none
 
 
 type View
@@ -63,13 +41,14 @@ type View
 
 
 type alias Model =
-    { loading : Bool
-    , search : String
+    { search : String
     , searchResults : List Book
     , selectedTitles : List Book
     , result : Maybe R
     , currentView : View
     , searchRequestTrackerId : String
+    , books : List Book
+    , similarBooks : Dict.Dict String (List Int)
     }
 
 
@@ -83,55 +62,58 @@ type alias SimilarUser =
     { userId : Int, books : List Book, inCommon : Int }
 
 
-rDecoder : Json.Decode.Decoder R
-rDecoder =
-    Json.Decode.map2 R
-        (Json.Decode.field "similarUsers" (Json.Decode.list similarUserDecoder))
-        (Json.Decode.field "mostCommonBooks" booksDecoder)
+getBookInfo : Cmd Msg
+getBookInfo =
+    Http.get { url = "./data/books.json", expect = Http.expectJson Books (Json.Decode.list bookDecoder) }
+
+
+getSimilarBooks : Cmd Msg
+getSimilarBooks =
+    Http.get { url = "./data/similar_books2.json", expect = Http.expectJson SimilarBooks (Json.Decode.dict (Json.Decode.list Json.Decode.int)) }
 
 
 type alias Book =
-    { id : Int, title : String, author : String }
-
-
-similarUserDecoder : Json.Decode.Decoder SimilarUser
-similarUserDecoder =
-    Json.Decode.map3 SimilarUser
-        (Json.Decode.field "userId" Json.Decode.int)
-        (Json.Decode.field "books" booksDecoder)
-        (Json.Decode.field "inCommon" Json.Decode.int)
-
-
-booksDecoder : Json.Decode.Decoder (List Book)
-booksDecoder =
-    Json.Decode.list bookDecoder
+    { id : Int, title : String, author : String, popularity : Int }
 
 
 bookDecoder : Json.Decode.Decoder Book
 bookDecoder =
-    Json.Decode.map3 Book
-        (Json.Decode.field "id" Json.Decode.int)
-        (Json.Decode.field "title" Json.Decode.string)
-        (Json.Decode.field "author" Json.Decode.string)
+    Json.Decode.map4 Book
+        (Json.Decode.index 0 Json.Decode.int)
+        (Json.Decode.index 1 Json.Decode.string)
+        (Json.Decode.index 2 Json.Decode.string)
+        (Json.Decode.index 3 Json.Decode.int)
 
 
 type Msg
     = Search String
     | DoSearch String
-    | SearchResults Json.Encode.Value
     | Toggle Book
     | FetchResults
-    | Results Json.Encode.Value
     | ShowTitleSelectionView
     | ShowResultView
-    | LoadingDone Bool
+    | Books (Result Http.Error (List Book))
+    | SimilarBooks (Result Http.Error (Dict.Dict String (List Int)))
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        LoadingDone _ ->
-            ( { model | loading = False }, Cmd.none )
+        Books result ->
+            case result of
+                Ok b ->
+                    ( { model | books = b }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        SimilarBooks result ->
+            case result of
+                Ok s ->
+                    ( { model | similarBooks = s }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
 
         Search query ->
             ( { model | search = query }
@@ -147,15 +129,20 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( model, search query )
+                let
+                    query_ =
+                        String.toUpper query
 
-        SearchResults result ->
-            case Json.Decode.decodeValue booksDecoder result of
-                Ok r ->
-                    ( { model | searchResults = r }, Cmd.none )
-
-                Err _ ->
-                    ( model, Cmd.none )
+                    results =
+                        model.books
+                            |> List.filter
+                                (\{ title, author } ->
+                                    String.contains query_ (String.toUpper title) || String.contains query_ (String.toUpper author)
+                                )
+                            |> List.sortBy (negate << .popularity)
+                            |> List.take 20
+                in
+                ( { model | searchResults = results }, Cmd.none )
 
         Toggle value ->
             if List.member value model.selectedTitles then
@@ -165,17 +152,36 @@ update msg model =
                 ( { model | selectedTitles = value :: model.selectedTitles }, Cmd.none )
 
         FetchResults ->
-            ( model
-            , calculateResult (List.map .id model.selectedTitles)
+            let
+                mostCommon =
+                    model.selectedTitles
+                        |> List.filterMap (\x -> Dict.get (String.fromInt x.id) model.similarBooks)
+                        |> Debug.log "similar"
+                        |> List.concat
+                        |> List.foldr
+                            (\id acc ->
+                                Dict.update id
+                                    (\existing ->
+                                        case existing of
+                                            Just v ->
+                                                Just (v + 1)
+
+                                            Nothing ->
+                                                Just 1
+                                    )
+                                    acc
+                            )
+                            Dict.empty
+                        |> Dict.toList
+                        |> Debug.log "similar"
+                        |> List.sortBy (Tuple.second >> negate)
+                        |> List.take 5
+                        |> Debug.log "results"
+                        |> List.filterMap (\( id, _ ) -> find (\b -> b.id == id) model.books)
+            in
+            ( { model | result = Just { mostCommonBooks = mostCommon, similarUsers = [] }, currentView = ResultsView }
+            , Cmd.none
             )
-
-        Results v ->
-            case Json.Decode.decodeValue rDecoder v of
-                Ok v2 ->
-                    ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
-
-                Err _ ->
-                    ( model, Cmd.none )
 
         ShowTitleSelectionView ->
             ( { model | currentView = SelectTitlesView }, Cmd.none )
@@ -184,22 +190,32 @@ update msg model =
             ( { model | currentView = ResultsView }, Cmd.none )
 
 
+find : (x -> Bool) -> List x -> Maybe x
+find cond list =
+    case list of
+        head :: rest ->
+            if cond head then
+                Just head
+
+            else
+                find cond rest
+
+        _ ->
+            Nothing
+
+
 
 -- VIEW
 
 
 view : Model -> Html.Html Msg
 view model =
-    if model.loading then
-        Html.text "Loading data!!"
+    case model.currentView of
+        SelectTitlesView ->
+            selectTitlesView model
 
-    else
-        case model.currentView of
-            SelectTitlesView ->
-                selectTitlesView model
-
-            ResultsView ->
-                Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
+        ResultsView ->
+            Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
 
 
 resultView : Int -> R -> Html.Html Msg
@@ -272,7 +288,7 @@ titleSelector books =
         ]
 
 
-bookLink : Book -> Html.Html msg
+bookLink : { r | id : Int, title : String, author : String } -> Html.Html msg
 bookLink { id, title, author } =
     Html.span []
         [ Html.a
