@@ -5,6 +5,7 @@ import Dict
 import Html
 import Html.Attributes
 import Html.Events
+import Html.Lazy
 import Http
 import Json.Decode
 import Process
@@ -17,7 +18,17 @@ type alias Flags =
 
 init : Flags -> ( Model, Cmd Msg )
 init _ =
-    ( Model "" [] [] Nothing SelectTitlesView "" [] Dict.empty, Cmd.batch [ getBookInfo, getSimilarBooks ] )
+    ( { search = ""
+      , query = ""
+      , selectedTitles = []
+      , result = Nothing
+      , currentView = SelectTitlesView
+      , books = []
+      , similarBooks = Dict.empty
+      , loading = True
+      }
+    , Cmd.batch [ getBookInfo, getSimilarBooks ]
+    )
 
 
 main : Program Flags Model Msg
@@ -42,13 +53,13 @@ type View
 
 type alias Model =
     { search : String
-    , searchResults : List Book
+    , query : String
     , selectedTitles : List Book
     , result : Maybe R
     , currentView : View
-    , searchRequestTrackerId : String
     , books : List Book
     , similarBooks : Dict.Dict String (List Int)
+    , loading : Bool
     }
 
 
@@ -69,11 +80,11 @@ getBookInfo =
 
 getSimilarBooks : Cmd Msg
 getSimilarBooks =
-    Http.get { url = "./data/similar_books2.json", expect = Http.expectJson SimilarBooks (Json.Decode.dict (Json.Decode.list Json.Decode.int)) }
+    Http.get { url = "./data/similar_books3.json", expect = Http.expectJson SimilarBooks (Json.Decode.dict (Json.Decode.list Json.Decode.int)) }
 
 
 type alias Book =
-    { id : Int, title : String, author : String, popularity : Int }
+    { id : Int, author : String, title : String, popularity : Int }
 
 
 bookDecoder : Json.Decode.Decoder Book
@@ -129,20 +140,7 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                let
-                    query_ =
-                        String.toUpper query
-
-                    results =
-                        model.books
-                            |> List.filter
-                                (\{ title, author } ->
-                                    String.contains query_ (String.toUpper title) || String.contains query_ (String.toUpper author)
-                                )
-                            |> List.sortBy (negate << .popularity)
-                            |> List.take 20
-                in
-                ( { model | searchResults = results }, Cmd.none )
+                ( { model | query = query }, Cmd.none )
 
         Toggle value ->
             if List.member value model.selectedTitles then
@@ -153,30 +151,21 @@ update msg model =
 
         FetchResults ->
             let
+                selectedIds =
+                    model.selectedTitles |> List.map .id
+
                 mostCommon =
                     model.selectedTitles
                         |> List.filterMap (\x -> Dict.get (String.fromInt x.id) model.similarBooks)
-                        |> Debug.log "similar"
                         |> List.concat
+                        -- Remove selected books from similar result
+                        |> List.filter (\x -> not <| List.member x selectedIds)
                         |> List.foldr
-                            (\id acc ->
-                                Dict.update id
-                                    (\existing ->
-                                        case existing of
-                                            Just v ->
-                                                Just (v + 1)
-
-                                            Nothing ->
-                                                Just 1
-                                    )
-                                    acc
-                            )
+                            countById
                             Dict.empty
                         |> Dict.toList
-                        |> Debug.log "similar"
                         |> List.sortBy (Tuple.second >> negate)
                         |> List.take 5
-                        |> Debug.log "results"
                         |> List.filterMap (\( id, _ ) -> find (\b -> b.id == id) model.books)
             in
             ( { model | result = Just { mostCommonBooks = mostCommon, similarUsers = [] }, currentView = ResultsView }
@@ -188,6 +177,12 @@ update msg model =
 
         ShowResultView ->
             ( { model | currentView = ResultsView }, Cmd.none )
+
+
+countById : Int -> Dict.Dict Int Int -> Dict.Dict Int Int
+countById id =
+    Dict.update id
+        (Maybe.withDefault 0 >> (+) 1 >> Just)
 
 
 find : (x -> Bool) -> List x -> Maybe x
@@ -210,17 +205,15 @@ find cond list =
 
 view : Model -> Html.Html Msg
 view model =
-    case model.currentView of
-        SelectTitlesView ->
-            selectTitlesView model
-
-        ResultsView ->
-            Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
+    Html.div []
+        [ selectTitlesView model
+        , Maybe.map (resultView (model.currentView == ResultsView) (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
+        ]
 
 
-resultView : Int -> R -> Html.Html Msg
-resultView selectedBooks { mostCommonBooks, similarUsers } =
-    Html.div [ Html.Attributes.style "overflow" "hidden" ]
+resultView : Bool -> Int -> R -> Html.Html Msg
+resultView visible selectedBooks { mostCommonBooks, similarUsers } =
+    Html.div [ Html.Attributes.style "overflow" "hidden", Html.Attributes.classList [ ( "hidden", not visible ) ] ]
         [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books have been read the most by users most similar to you!" ]
         , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
             (List.map bookLink mostCommonBooks)
@@ -244,7 +237,7 @@ resultView selectedBooks { mostCommonBooks, similarUsers } =
 
 selectTitlesView : Model -> Html.Html Msg
 selectTitlesView model =
-    Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
+    Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px", Html.Attributes.classList [ ( "hidden", model.currentView /= SelectTitlesView ) ] ]
         [ Html.div []
             [ Html.label []
                 [ Html.text "Search for the titles you want to find matches for:"
@@ -259,12 +252,34 @@ selectTitlesView model =
                 Nothing ->
                     Html.text ""
             ]
-        , titleSelector model.searchResults
+        , Html.Lazy.lazy2 searchView model.books model.query
         , Html.div [ Html.Attributes.class "selected-titles" ]
             [ Html.p [] [ Html.text <| "Selected titles (" ++ String.fromInt (List.length model.selectedTitles) ++ ")" ]
             , titleSelector model.selectedTitles
             ]
         ]
+
+
+searchView : List Book -> String -> Html.Html Msg
+searchView books query =
+    let
+        query_ =
+            String.toUpper query
+
+        results =
+            if String.length query > 3 then
+                books
+                    |> List.filter
+                        (\{ title, author } ->
+                            String.contains query_ (String.toUpper title) || String.contains query_ (String.toUpper author)
+                        )
+                    |> List.sortBy (negate << .popularity)
+                    |> List.take 20
+
+            else
+                []
+    in
+    titleSelector results
 
 
 titleSelector : List Book -> Html.Html Msg

@@ -61,7 +61,7 @@ body {
     overflow: hidden;
 }
 
-body>div {
+body>div>div {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -111,4 +111,8 @@ a {
     width: 500px;
     min-height: 300px;
     height: 300px;
+}
+
+.hidden {
+    display: none !important;
 }
