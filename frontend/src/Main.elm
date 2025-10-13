@@ -1,14 +1,14 @@
-module Main exposing (init, main, update, view)
+port module Main exposing (init, main, update, view)
 
+import Book exposing (Book)
 import Browser
-import Dict
 import Html
 import Html.Attributes
 import Html.Events
-import Html.Lazy
-import Http
 import Json.Decode
+import Json.Encode
 import Process
+import SimilarBooks
 import Task
 
 
@@ -20,14 +20,13 @@ init : Flags -> ( Model, Cmd Msg )
 init _ =
     ( { search = ""
       , query = ""
+      , searchResults = []
       , selectedTitles = []
       , result = Nothing
       , currentView = SelectTitlesView
-      , books = []
-      , similarBooks = Dict.empty
       , loading = True
       }
-    , Cmd.batch [ getBookInfo, getSimilarBooks ]
+    , Cmd.none
     )
 
 
@@ -43,7 +42,10 @@ main =
 
 subscriptions : Model -> Sub Msg
 subscriptions _ =
-    Sub.none
+    Sub.batch
+        [ searchResult OnSearchResult
+        , returnResult OnResult
+        ]
 
 
 type View
@@ -54,46 +56,12 @@ type View
 type alias Model =
     { search : String
     , query : String
+    , searchResults : List Book
     , selectedTitles : List Book
-    , result : Maybe R
+    , result : Maybe SimilarBooks.Res
     , currentView : View
-    , books : List Book
-    , similarBooks : Dict.Dict String (List Int)
     , loading : Bool
     }
-
-
-type alias R =
-    { similarUsers : List SimilarUser
-    , mostCommonBooks : List Book
-    }
-
-
-type alias SimilarUser =
-    { userId : Int, books : List Book, inCommon : Int }
-
-
-getBookInfo : Cmd Msg
-getBookInfo =
-    Http.get { url = "./data/books.json", expect = Http.expectJson Books (Json.Decode.list bookDecoder) }
-
-
-getSimilarBooks : Cmd Msg
-getSimilarBooks =
-    Http.get { url = "./data/similar_books3.json", expect = Http.expectJson SimilarBooks (Json.Decode.dict (Json.Decode.list Json.Decode.int)) }
-
-
-type alias Book =
-    { id : Int, author : String, title : String, popularity : Int }
-
-
-bookDecoder : Json.Decode.Decoder Book
-bookDecoder =
-    Json.Decode.map4 Book
-        (Json.Decode.index 0 Json.Decode.int)
-        (Json.Decode.index 1 Json.Decode.string)
-        (Json.Decode.index 2 Json.Decode.string)
-        (Json.Decode.index 3 Json.Decode.int)
 
 
 type Msg
@@ -101,31 +69,15 @@ type Msg
     | DoSearch String
     | Toggle Book
     | FetchResults
+    | OnResult Json.Encode.Value
+    | OnSearchResult Json.Encode.Value
     | ShowTitleSelectionView
     | ShowResultView
-    | Books (Result Http.Error (List Book))
-    | SimilarBooks (Result Http.Error (Dict.Dict String (List Int)))
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        Books result ->
-            case result of
-                Ok b ->
-                    ( { model | books = b }, Cmd.none )
-
-                _ ->
-                    ( model, Cmd.none )
-
-        SimilarBooks result ->
-            case result of
-                Ok s ->
-                    ( { model | similarBooks = s }, Cmd.none )
-
-                _ ->
-                    ( model, Cmd.none )
-
         Search query ->
             ( { model | search = query }
             , if String.length query > 3 then
@@ -140,7 +92,26 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | query = query }, Cmd.none )
+                ( { model | query = query }, search query )
+
+        OnSearchResult v ->
+            case Json.Decode.decodeValue (Json.Decode.list Book.decodeBook) v of
+                Ok v2 ->
+                    ( { model | searchResults = v2 }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        OnResult v ->
+            case Json.Decode.decodeValue SimilarBooks.decodeRes v of
+                Ok v2 ->
+                    ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
+
+                Err err ->
+                    Debug.log "error" err
+                        |> (\_ ->
+                                ( model, Cmd.none )
+                           )
 
         Toggle value ->
             if List.member value model.selectedTitles then
@@ -153,23 +124,9 @@ update msg model =
             let
                 selectedIds =
                     model.selectedTitles |> List.map .id
-
-                mostCommon =
-                    model.selectedTitles
-                        |> List.filterMap (\x -> Dict.get (String.fromInt x.id) model.similarBooks)
-                        |> List.concat
-                        -- Remove selected books from similar result
-                        |> List.filter (\x -> not <| List.member x selectedIds)
-                        |> List.foldr
-                            countById
-                            Dict.empty
-                        |> Dict.toList
-                        |> List.sortBy (Tuple.second >> negate)
-                        |> List.take 5
-                        |> List.filterMap (\( id, _ ) -> find (\b -> b.id == id) model.books)
             in
-            ( { model | result = Just { mostCommonBooks = mostCommon, similarUsers = [] }, currentView = ResultsView }
-            , Cmd.none
+            ( model
+            , getResults selectedIds
             )
 
         ShowTitleSelectionView ->
@@ -179,24 +136,16 @@ update msg model =
             ( { model | currentView = ResultsView }, Cmd.none )
 
 
-countById : Int -> Dict.Dict Int Int -> Dict.Dict Int Int
-countById id =
-    Dict.update id
-        (Maybe.withDefault 0 >> (+) 1 >> Just)
+port search : String -> Cmd msg
 
 
-find : (x -> Bool) -> List x -> Maybe x
-find cond list =
-    case list of
-        head :: rest ->
-            if cond head then
-                Just head
+port searchResult : (Json.Encode.Value -> msg) -> Sub msg
 
-            else
-                find cond rest
 
-        _ ->
-            Nothing
+port getResults : List Int -> Cmd msg
+
+
+port returnResult : (Json.Encode.Value -> msg) -> Sub msg
 
 
 
@@ -211,7 +160,7 @@ view model =
         ]
 
 
-resultView : Bool -> Int -> R -> Html.Html Msg
+resultView : Bool -> Int -> SimilarBooks.Res -> Html.Html Msg
 resultView visible selectedBooks { mostCommonBooks, similarUsers } =
     Html.div [ Html.Attributes.style "overflow" "hidden", Html.Attributes.classList [ ( "hidden", not visible ) ] ]
         [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books have been read the most by users most similar to you!" ]
@@ -252,34 +201,12 @@ selectTitlesView model =
                 Nothing ->
                     Html.text ""
             ]
-        , Html.Lazy.lazy2 searchView model.books model.query
+        , titleSelector model.searchResults
         , Html.div [ Html.Attributes.class "selected-titles" ]
             [ Html.p [] [ Html.text <| "Selected titles (" ++ String.fromInt (List.length model.selectedTitles) ++ ")" ]
             , titleSelector model.selectedTitles
             ]
         ]
-
-
-searchView : List Book -> String -> Html.Html Msg
-searchView books query =
-    let
-        query_ =
-            String.toUpper query
-
-        results =
-            if String.length query > 3 then
-                books
-                    |> List.filter
-                        (\{ title, author } ->
-                            String.contains query_ (String.toUpper title) || String.contains query_ (String.toUpper author)
-                        )
-                    |> List.sortBy (negate << .popularity)
-                    |> List.take 20
-
-            else
-                []
-    in
-    titleSelector results
 
 
 titleSelector : List Book -> Html.Html Msg
@@ -288,12 +215,12 @@ titleSelector books =
         [ Html.table [ Html.Attributes.style "width" "100%" ]
             [ Html.tbody []
                 (List.map
-                    (\searchResult ->
+                    (\book ->
                         Html.tr []
-                            [ Html.td [ Html.Events.onClick (Toggle searchResult) ]
-                                [ Html.text searchResult.title
+                            [ Html.td [ Html.Events.onClick (Toggle book) ]
+                                [ Html.text book.title
                                 , Html.br [] []
-                                , Html.i [] [ Html.text searchResult.author ]
+                                , Html.i [] [ Html.text book.author ]
                                 ]
                             ]
                     )
