@@ -13,9 +13,3 @@ Search for and select the titles you have read, want to read:
 You are then shown a results page with the books most commonly rated by users with similar taste to you, and a list for each user with most books in common with you.
 
 ![Results page](image-1.png)
-
-# Setup
-
-**REQUIRES ~15 GB of free space**
-
-- Run setup.sh in backend/API/Data, which will download all requires file, format them and import them into a single sqlite database that the backend uses.
