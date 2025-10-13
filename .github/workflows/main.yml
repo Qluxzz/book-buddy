@@ -53,6 +53,7 @@ jobs:
           mv index.html build/
           mv style.css build/
           mv worker.js build/
+          mv data/ build
 
       - name: Upload production artifacts
         uses: actions/upload-pages-artifact@v3
