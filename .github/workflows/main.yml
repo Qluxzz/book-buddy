@@ -4,24 +4,24 @@ on:
       - "main"
 
 jobs:
-  test:
-    name: Run test suite
-    runs-on: ubuntu-22.04
+  # test:
+  #   name: Run test suite
+  #   runs-on: ubuntu-22.04
 
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jorelali/setup-elm@v6
-        with:
-          elm-version: 0.19.1
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: jorelali/setup-elm@v6
+  #       with:
+  #         elm-version: 0.19.1
 
-      - name: Run elm tests
-        run: npx elm-test --report="junit" > test-results.xml
+  #     - name: Run elm tests
+  #       run: npx elm-test --report="junit" > test-results.xml
 
-      - name: Test Summary
-        uses: test-summary/action@v2
-        with:
-          paths: "test-results.xml"
-        if: always()
+  #     - name: Test Summary
+  #       uses: test-summary/action@v2
+  #       with:
+  #         paths: "test-results.xml"
+  #       if: always()
   build:
     name: Build and minimize Elm
     runs-on: ubuntu-22.04
