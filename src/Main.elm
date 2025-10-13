@@ -107,11 +107,8 @@ update msg model =
                 Ok v2 ->
                     ( { model | result = Just v2, currentView = ResultsView }, Cmd.none )
 
-                Err err ->
-                    Debug.log "error" err
-                        |> (\_ ->
-                                ( model, Cmd.none )
-                           )
+                Err _ ->
+                    ( model, Cmd.none )
 
         Toggle value ->
             if List.member value model.selectedTitles then
