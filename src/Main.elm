@@ -156,18 +156,18 @@ view model =
             selectTitlesView model
 
         ResultsView ->
-            Maybe.map (resultView (model.currentView == ResultsView) (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
+            Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
 
 
-resultView : Bool -> Int -> SimilarBooks.Res -> Html.Html Msg
-resultView visible selectedBooks { mostCommonBooks } =
-    Html.div [ Html.Attributes.style "overflow" "hidden", Html.Attributes.classList [ ( "hidden", not visible ) ] ]
-        [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books have been read the most by users most similar to you!" ]
+resultView : Int -> SimilarBooks.Res -> Html.Html Msg
+resultView selectedBooks { mostCommonBooks } =
+    Html.div [ Html.Attributes.style "overflow" "hidden", Html.Attributes.style "display" "flex", Html.Attributes.style "flex-direction" "column", Html.Attributes.style "gap" "10px" ]
+        [ Html.button
+            [ Html.Events.onClick ShowTitleSelectionView ]
+            [ Html.text "Go back and change selection" ]
+        , Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books have been read the most by users most similar to you!" ]
         , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "flex-direction" "column", Html.Attributes.style "gap" "10px" ]
             (List.map bookLink mostCommonBooks)
-        , Html.button
-            [ Html.Attributes.style "position" "fixed", Html.Attributes.style "top" "10px", Html.Attributes.style "left" "10px", Html.Events.onClick ShowTitleSelectionView ]
-            [ Html.text "Go back and change selection" ]
         ]
 
 
@@ -190,10 +190,8 @@ selectTitlesView model =
                 ]
             ]
         , titleSelector model.searchResults
-        , Html.div [ Html.Attributes.class "selected-titles" ]
-            [ Html.p [] [ Html.text <| "Selected titles (" ++ String.fromInt (List.length model.selectedTitles) ++ ")" ]
-            , titleSelector model.selectedTitles
-            ]
+        , Html.p [] [ Html.text <| "Selected titles (" ++ String.fromInt (List.length model.selectedTitles) ++ ")" ]
+        , titleSelector model.selectedTitles
         ]
 
 

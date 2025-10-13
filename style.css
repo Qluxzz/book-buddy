@@ -57,7 +57,7 @@ body {
 body {
     display: flex;
     flex-direction: column;
-    padding: 40px;
+    padding: 10px;
     overflow: hidden;
 }
 
@@ -112,10 +112,6 @@ a {
     overflow: auto;
     max-width: 500px;
     width: 100%;
-    min-height: 300px;
+    flex-grow: 1;
     height: 300px;
-}
-
-.hidden {
-    display: none !important;
 }
