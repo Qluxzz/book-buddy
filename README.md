@@ -13,3 +13,64 @@ Search for and select the titles you have read, want to read:
 You are then shown a results page with the books most commonly rated by users with similar taste to you, and a list for each user with most books in common with you.
 
 ![Results page](image-1.png)
+
+# Development
+
+## Setup
+
+**REQUIRES ~15 GB of free space**
+
+- Run setup.sh, which will download all requires file, format them and import them into a single sqlite database that is used to create the final json files seen in the data folder
+
+The project consists of three parts:
+
+- The worker written in Elm (src/Worker.elm) with bindings to javascript in elm-worker.js
+- The main UI defined in src/Main.elm
+- The index.html file which connects all the message passing between the worker and the main UI.
+
+A worker was used since the data we need to load is in total around ~110 MB and this caused a noticeable delay in the UI since I believe the decoding of the JSON data is done on the main thread.
+
+The similar books file is currently calculated using the following SQlite query:
+
+```sql
+
+INSERT OR REPLACE INTO book_similarities (book_id, similar_book_id, rank)
+WITH user_overlap AS (
+    SELECT
+        i.book_id AS base_book_id,
+        i.user_id,
+        COUNT(*) AS in_common,
+        COUNT(DISTINCT all_i.book_id) AS total_books
+    FROM interactions i
+    JOIN interactions all_i ON i.user_id = all_i.user_id
+    GROUP BY i.book_id, i.user_id
+    HAVING in_common >= 1
+),
+top_users AS (
+    SELECT
+        base_book_id,
+        user_id,
+        CAST(in_common AS FLOAT) / total_books AS similarity
+    FROM user_overlap
+),
+ranked AS (
+    SELECT
+        tu.base_book_id AS book_id,
+        b.id AS similar_book_id,
+        ROW_NUMBER() OVER (
+            PARTITION BY tu.base_book_id
+            ORDER BY SUM(tu.similarity) DESC
+        ) AS rank
+    FROM interactions i
+    JOIN top_users tu ON i.user_id = tu.user_id
+    JOIN books b ON b.id = i.book_id
+    WHERE b.id != tu.base_book_id
+      AND (SELECT COUNT(*) FROM interactions ii WHERE ii.book_id = b.id) < 500
+    GROUP BY tu.base_book_id, b.id
+)
+SELECT book_id, similar_book_id, rank
+FROM ranked
+WHERE rank <= 20;
+```
+
+Currently two files are distributed, the minimized book info and a mapping table for similar books, computed using the query above.
