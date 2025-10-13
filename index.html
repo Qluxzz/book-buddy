@@ -48,6 +48,7 @@
             break
           case "loaded":
             app.ports.isLoaded.send(true)
+            break
           default:
             throw new Error(`Unknown message ${JSON.stringify(data)}`)
         }
