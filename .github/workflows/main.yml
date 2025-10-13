@@ -35,7 +35,7 @@ jobs:
       - name: Compile Elm to JS
         run: elm make src/Main.elm --optimize --output elm.js
       - name: Compile Worker Elm to JS
-        run: elm make src/Worker.elm --optimize --output worker-elm.js
+        run: elm make src/Worker.elm --optimize --output elm-worker.js
 
       - name: Tree shake and minimize compiled js
         run: |
@@ -43,13 +43,13 @@ jobs:
 
       - name: Tree shake and minimize worker js
         run: |
-          npx uglify-js worker-elm.js --compress 'pure_funcs=[F2,F3,F4,F5,F6,F7,F8,F9,A2,A3,A4,A5,A6,A7,A8,A9],pure_getters,unsafe_comps,unsafe' --mangle 'reserved=[F2,F3,F4,F5,F6,F7,F8,F9,A2,A3,A4,A5,A6,A7,A8,A9]' --output worker-elm.min.js
+          npx uglify-js elm-worker.js --compress 'pure_funcs=[F2,F3,F4,F5,F6,F7,F8,F9,A2,A3,A4,A5,A6,A7,A8,A9],pure_getters,unsafe_comps,unsafe' --mangle 'reserved=[F2,F3,F4,F5,F6,F7,F8,F9,A2,A3,A4,A5,A6,A7,A8,A9]' --output elm-worker.min.js
 
       - name: Move to build directory
         run: |
           mkdir build
           mv elm.min.js build/elm.js
-          mv worker-elm.min.js build/worker-elm.js
+          mv elm-worker.min.js build/elm-worker.js
           mv index.html build/
           mv style.css build/
           mv worker.js build/

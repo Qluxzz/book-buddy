@@ -300,6 +300,7 @@ node_modules/
 # Elm
 elm-stuff
 elm.js
+elm-worker.js
 
 # Visual Studio 6 build log
 *.plg
