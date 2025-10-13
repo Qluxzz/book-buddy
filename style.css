@@ -61,7 +61,7 @@ body {
     overflow: hidden;
 }
 
-body>div>div {
+body>div {
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -99,6 +99,8 @@ a {
     overflow: hidden;
     display: flex;
     flex-direction: column;
+    max-width: 500px;
+    width: 100%;
 
     .title-selector {
         height: 100%;
@@ -108,7 +110,8 @@ a {
 .title-selector {
     border: 1px solid #ccc;
     overflow: auto;
-    width: 500px;
+    max-width: 500px;
+    width: 100%;
     min-height: 300px;
     height: 300px;
 }

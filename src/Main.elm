@@ -151,30 +151,20 @@ port returnResult : (Json.Encode.Value -> msg) -> Sub msg
 
 view : Model -> Html.Html Msg
 view model =
-    Html.div []
-        [ selectTitlesView model
-        , Maybe.map (resultView (model.currentView == ResultsView) (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
-        ]
+    case model.currentView of
+        SelectTitlesView ->
+            selectTitlesView model
+
+        ResultsView ->
+            Maybe.map (resultView (model.currentView == ResultsView) (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
 
 
 resultView : Bool -> Int -> SimilarBooks.Res -> Html.Html Msg
-resultView visible selectedBooks { mostCommonBooks, similarUsers } =
+resultView visible selectedBooks { mostCommonBooks } =
     Html.div [ Html.Attributes.style "overflow" "hidden", Html.Attributes.classList [ ( "hidden", not visible ) ] ]
         [ Html.p [] [ Html.text <| "Based on the " ++ String.fromInt selectedBooks ++ " books you've selected, these books have been read the most by users most similar to you!" ]
-        , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
+        , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "flex-direction" "column", Html.Attributes.style "gap" "10px" ]
             (List.map bookLink mostCommonBooks)
-        , Html.div [ Html.Attributes.style "border-top" "2px solid #ccc", Html.Attributes.style "padding-top" "10px", Html.Attributes.style "overflow" "auto", Html.Attributes.style "margin-top" "10px" ]
-            [ Html.ul []
-                (List.map
-                    (\{ userId, inCommon, books } ->
-                        Html.li []
-                            [ Html.text <| String.fromInt userId ++ " had " ++ String.fromInt inCommon ++ " books in common with you. Here are some of their other favorites"
-                            , Html.ul [] (List.map bookLink books |> List.map (\link -> Html.li [] [ link ]))
-                            ]
-                    )
-                    similarUsers
-                )
-            ]
         , Html.button
             [ Html.Attributes.style "position" "fixed", Html.Attributes.style "top" "10px", Html.Attributes.style "left" "10px", Html.Events.onClick ShowTitleSelectionView ]
             [ Html.text "Go back and change selection" ]
@@ -184,19 +174,20 @@ resultView visible selectedBooks { mostCommonBooks, similarUsers } =
 selectTitlesView : Model -> Html.Html Msg
 selectTitlesView model =
     Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px", Html.Attributes.classList [ ( "hidden", model.currentView /= SelectTitlesView ) ] ]
-        [ Html.div []
+        [ Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "flex-direction" "column", Html.Attributes.style "gap" "10px", Html.Attributes.style "max-width" "500px", Html.Attributes.style "width" "100%" ]
             [ Html.label []
-                [ Html.text "Search for the titles you want to find matches for:"
-                , Html.br [] []
-                , Html.input [ Html.Attributes.style "margin-left" "10px", Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
+                [ Html.text "Book title:"
                 ]
-            , Html.button [ Html.Attributes.style "margin-left" "10px", Html.Events.onClick FetchResults, Html.Attributes.disabled (List.isEmpty model.selectedTitles) ] [ Html.text "Find matches" ]
-            , case model.result of
-                Just _ ->
-                    Html.button [ Html.Attributes.style "margin-left" "10px", Html.Events.onClick ShowResultView ] [ Html.text "Show current result" ]
+            , Html.input [ Html.Attributes.type_ "text", Html.Events.onInput Search, Html.Attributes.value model.search, Html.Attributes.placeholder "Search for a book title" ] []
+            , Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "10px" ]
+                [ Html.button [ Html.Events.onClick FetchResults, Html.Attributes.disabled (List.isEmpty model.selectedTitles) ] [ Html.text "Find matches" ]
+                , case model.result of
+                    Just _ ->
+                        Html.button [ Html.Events.onClick ShowResultView ] [ Html.text "Show current result" ]
 
-                Nothing ->
-                    Html.text ""
+                    Nothing ->
+                        Html.text ""
+                ]
             ]
         , titleSelector model.searchResults
         , Html.div [ Html.Attributes.class "selected-titles" ]
