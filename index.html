@@ -46,6 +46,8 @@
           case "result":
             app.ports.returnResult.send(data.value)
             break
+          case "loaded":
+            app.ports.isLoaded.send(true)
           default:
             throw new Error(`Unknown message ${JSON.stringify(data)}`)
         }

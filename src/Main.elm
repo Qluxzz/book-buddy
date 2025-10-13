@@ -45,6 +45,7 @@ subscriptions _ =
     Sub.batch
         [ searchResult OnSearchResult
         , returnResult OnResult
+        , isLoaded OnLoaded
         ]
 
 
@@ -71,6 +72,7 @@ type Msg
     | FetchResults
     | OnResult Json.Encode.Value
     | OnSearchResult Json.Encode.Value
+    | OnLoaded Bool
     | ShowTitleSelectionView
     | ShowResultView
 
@@ -101,6 +103,9 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none )
+
+        OnLoaded _ ->
+            ( { model | loading = False }, Cmd.none )
 
         OnResult v ->
             case Json.Decode.decodeValue SimilarBooks.decodeRes v of
@@ -145,18 +150,29 @@ port getResults : List Int -> Cmd msg
 port returnResult : (Json.Encode.Value -> msg) -> Sub msg
 
 
+port isLoaded : (Bool -> msg) -> Sub msg
+
+
 
 -- VIEW
 
 
 view : Model -> Html.Html Msg
 view model =
-    case model.currentView of
-        SelectTitlesView ->
-            selectTitlesView model
+    if model.loading then
+        Html.div [ Html.Attributes.class "center" ]
+            [ Html.h1 [] [ Html.text "Book Buddy" ]
+            , Html.p [] [ Html.text "Loading book data..." ]
+            , Html.span [ Html.Attributes.class "loader " ] []
+            ]
 
-        ResultsView ->
-            Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
+    else
+        case model.currentView of
+            SelectTitlesView ->
+                selectTitlesView model
+
+            ResultsView ->
+                Maybe.map (resultView (List.length model.selectedTitles)) model.result |> Maybe.withDefault (Html.text "")
 
 
 resultView : Int -> SimilarBooks.Res -> Html.Html Msg

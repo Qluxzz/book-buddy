@@ -59,7 +59,7 @@ update msg model =
                 Ok b ->
                     ( { model | books = b }
                     , if not <| Dict.isEmpty model.similarBooks then
-                        returnLoaded (Json.Encode.bool True)
+                        returnLoaded True
 
                       else
                         Cmd.none
@@ -73,7 +73,7 @@ update msg model =
                 Ok s ->
                     ( { model | similarBooks = s }
                     , if not <| List.isEmpty model.books then
-                        returnLoaded (Json.Encode.bool True)
+                        returnLoaded True
 
                       else
                         Cmd.none
@@ -119,7 +119,7 @@ port getResult : (List Int -> msg) -> Sub msg
 port returnResult : Json.Encode.Value -> Cmd msg
 
 
-port returnLoaded : Json.Encode.Value -> Cmd msg
+port returnLoaded : Bool -> Cmd msg
 
 
 

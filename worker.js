@@ -28,3 +28,10 @@ app.ports.returnResult.subscribe((data) =>
     value: data,
   })
 )
+
+app.ports.returnLoaded.subscribe((data) =>
+  postMessage({
+    type: "loaded",
+    value: data,
+  })
+)
