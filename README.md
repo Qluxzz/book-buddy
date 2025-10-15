@@ -28,7 +28,13 @@ The project consists of three parts:
 - The main UI defined in src/Main.elm
 - The index.html file which connects all the message passing between the worker and the main UI.
 
-A worker was used since the data we need to load is in total around ~110 MB and this caused a noticeable delay in the UI since I believe the decoding of the JSON data is done on the main thread.
+The basic flow is:
+
+1. The worker is initialized and starts loading the book data (books and similar books)
+2. When the worker has loaded and deserialized all data, it sends a loaded through a port which is passed to the UI app
+3. The UI app now shows the loaded state and fetches data using ports from the worker, which is responsible for search results and the results data
+
+A worker is used since the data we need to load is in total around ~110 MB and this caused a noticeable delay in the UI since the decoding of the JSON data is done on the main thread.
 
 The similar books file is currently calculated using the following SQlite query:
 
