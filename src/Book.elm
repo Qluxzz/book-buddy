@@ -1,8 +1,8 @@
-module Book exposing (..)
+module Book exposing (Book, apiDecoder, decodeBook, encodeBook)
 
 import Json.Decode
 import Json.Encode
-import Serializer.Json.Extra exposing (andMap)
+import Serializer.Json.Extra
 
 
 type alias Book =
@@ -21,10 +21,10 @@ apiDecoder =
 decodeBook : Json.Decode.Decoder Book
 decodeBook =
     Json.Decode.succeed Book
-        |> andMap (Json.Decode.field "id" Json.Decode.int)
-        |> andMap (Json.Decode.field "author" Json.Decode.string)
-        |> andMap (Json.Decode.field "title" Json.Decode.string)
-        |> andMap (Json.Decode.field "popularity" Json.Decode.int)
+        |> Serializer.Json.Extra.andMap (Json.Decode.field "id" Json.Decode.int)
+        |> Serializer.Json.Extra.andMap (Json.Decode.field "author" Json.Decode.string)
+        |> Serializer.Json.Extra.andMap (Json.Decode.field "title" Json.Decode.string)
+        |> Serializer.Json.Extra.andMap (Json.Decode.field "popularity" Json.Decode.int)
 
 
 encodeBook : Book -> Json.Encode.Value

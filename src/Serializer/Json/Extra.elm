@@ -1,12 +1,12 @@
-module Serializer.Json.Extra exposing (..)
+module Serializer.Json.Extra exposing (andMap, encodeMaybe, tupleThree)
 
-import Json.Decode as Decode exposing (Decoder)
-import Json.Encode as Encode
+import Json.Decode
+import Json.Encode
 
 
-andMap : Decoder a -> Decoder (a -> b) -> Decoder b
+andMap : Json.Decode.Decoder a -> Json.Decode.Decoder (a -> b) -> Json.Decode.Decoder b
 andMap =
-    Decode.map2 (|>)
+    Json.Decode.map2 (|>)
 
 
 tupleThree : a -> b -> c -> ( a, b, c )
@@ -14,6 +14,6 @@ tupleThree a b c =
     ( a, b, c )
 
 
-encodeMaybe : (a -> Encode.Value) -> Maybe a -> Encode.Value
+encodeMaybe : (a -> Json.Encode.Value) -> Maybe a -> Json.Encode.Value
 encodeMaybe mapper field =
-    Maybe.withDefault Encode.null (Maybe.map mapper field)
+    Maybe.withDefault Json.Encode.null (Maybe.map mapper field)

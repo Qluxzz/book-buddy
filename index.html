@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -14,46 +14,11 @@
       rel="icon"
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📚</text></svg>"
     />
-    <script src="elm.js" type="text/javascript"></script>
+    <script type="module" src="/main.js"></script>
   </head>
 
   <body>
     <pre id="elm"></pre>
-    <script type="text/javascript">
-      const worker = new Worker("worker.js")
-
-      const app = Elm.Main.init({ node: document.getElementById("elm") })
-
-      app.ports.search.subscribe((query) =>
-        worker.postMessage({
-          type: "search",
-          value: query,
-        })
-      )
-
-      app.ports.getResults.subscribe((bookIds) =>
-        worker.postMessage({
-          type: "result",
-          value: bookIds,
-        })
-      )
-
-      worker.onmessage = function ({ data }) {
-        switch (data.type) {
-          case "search":
-            app.ports.searchResult.send(data.value)
-            break
-          case "result":
-            app.ports.returnResult.send(data.value)
-            break
-          case "loaded":
-            app.ports.isLoaded.send(true)
-            break
-          default:
-            throw new Error(`Unknown message ${JSON.stringify(data)}`)
-        }
-      }
-    </script>
     <noscript>
       This app requires JavaScript, please enable it and reload the page!
     </noscript>
